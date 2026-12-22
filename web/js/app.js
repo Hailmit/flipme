@@ -44,7 +44,7 @@ const state = {
   libraryError: null,
   downloadingId: null,
   downloadedIds: new Set(JSON.parse(localStorage.getItem('flipme_downloaded_ids') || '[]')),
-  collapsedDeckIds: new Set(),
+  expandedDeckIds: new Set(),
   sheet: null,
   sheetDeckId: null,
   csvTargetDeckId: null,
@@ -621,7 +621,7 @@ function buildDecksHtml() {
   const visibleDecks = sortedDecks.filter(d => {
     let pid = d.parentId;
     while (pid) {
-      if (state.collapsedDeckIds.has(pid)) return false;
+      if (!state.expandedDeckIds.has(pid)) return false;
       pid = byId.get(pid)?.parentId;
     }
     return true;
@@ -656,10 +656,11 @@ function buildDecksHtml() {
     const counts = getDeckCounts(deck.id);
     const depth = ((deck.fullName || deck.name).split('::').length - 1);
     const hasChildren = parentIdsWithChildren.has(deck.id);
-    const isCollapsed = state.collapsedDeckIds.has(deck.id);
+    const isExpanded = state.expandedDeckIds.has(deck.id);
+    const rowCls = `card deck-row ${hasChildren ? 'deck-parent' : ''} ${hasChildren && isExpanded ? 'expanded' : ''}`.trim();
     return `
-    <div class="card deck-row" style="margin-left:${depth * 14}px;padding-left:${hasChildren ? '6px' : '16px'};" ${hasChildren ? `data-toggle-collapse="${deck.id}"` : `data-study="${deck.id}"`}>
-      ${hasChildren ? `<button class="icon-btn muted" data-toggle-collapse="${deck.id}" style="width:32px;height:32px;transform:rotate(${isCollapsed ? '0deg' : '90deg'});transition:transform 0.15s;">${Icons.chevronRight(20)}</button>` : ''}
+    <div class="${rowCls}" style="margin-left:${depth * 14}px;${hasChildren ? 'padding-left:6px;' : ''}" ${hasChildren ? `data-toggle-collapse="${deck.id}"` : `data-study="${deck.id}"`}>
+      ${hasChildren ? `<button class="icon-btn muted deck-chevron" data-toggle-collapse="${deck.id}" style="width:32px;height:32px;transform:rotate(${isExpanded ? '90deg' : '0deg'});transition:transform 0.15s;">${Icons.chevronRight(20)}</button>` : ''}
       <div style="flex:1;min-width:0;">
         <div class="deck-name">${escapeHtml(deck.name)}</div>
         <div class="deck-sub">${counts.total} thẻ</div>
@@ -1602,8 +1603,26 @@ function bindMainEvents() {
       if (e.target.closest('[data-deck-menu]')) return;
       e.stopPropagation();
       const id = Number(btn.dataset.toggleCollapse);
-      if (state.collapsedDeckIds.has(id)) state.collapsedDeckIds.delete(id);
-      else state.collapsedDeckIds.add(id);
+      const byId = new Map(state.decks.map(d => [d.id, d]));
+      if (state.expandedDeckIds.has(id)) {
+        // Collapse this deck and any expanded descendants
+        for (const eid of Array.from(state.expandedDeckIds)) {
+          let cur = eid;
+          while (cur) {
+            if (cur === id) { state.expandedDeckIds.delete(eid); break; }
+            cur = byId.get(cur)?.parentId;
+          }
+        }
+      } else {
+        // Accordion: keep only this deck and its ancestors, auto-collapsing all other parent topics
+        const next = new Set();
+        let cur = id;
+        while (cur) {
+          next.add(cur);
+          cur = byId.get(cur)?.parentId;
+        }
+        state.expandedDeckIds = next;
+      }
       render();
     };
   });

@@ -2,6 +2,11 @@
 
 Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
 
+## [0.7.2] - 2026-12-22
+### Changed
+- **Nổi bật bộ thẻ Cha đang mở (Android & Web/iOS PWA):** Bộ thẻ cha khi mở rộng được nhấn bằng viền sáng & nền nhấn theo màu chủ đạo, trong khi các nhóm con giữ nguyên kiểu thẻ sạch sẽ như cũ.
+- **Tự động thu gọn chủ đề khác (Accordion):** Khi nhấn mở một bộ thẻ cha mới, bộ thẻ cha đang mở trước đó sẽ tự động gom lại cho danh sách luôn gọn gàng.
+
 ## [0.7.1] - 2026-12-22
 ### Added
 - **Smart Quiz có trọng số (Android & Web/iOS PWA):** Chế độ Trắc nghiệm nhanh nay tự ưu tiên bốc thẻ **hay sai (`lapses > 0`) / đang học / đến hạn / thẻ mới** và **giảm mạnh tần suất các thẻ đã thuộc vững (`≥ 21 ngày`)**.

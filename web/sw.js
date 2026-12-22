@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flipme-pwa-v14';
+const CACHE_NAME = 'flipme-pwa-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -31,6 +31,14 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
   e.respondWith(
-    caches.match(e.request).then(cached => cached || fetch(e.request))
+    fetch(e.request)
+      .then(res => {
+        if (res && res.ok && e.request.method === 'GET') {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then(c => c.put(e.request, clone)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(e.request))
   );
 });

@@ -106,7 +106,7 @@ fun DeckListScreen(
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var renamingDeck by remember { mutableStateOf<DeckWithCounts?>(null) }
     var csvImportTargetDeckId by remember { mutableStateOf<Long?>(null) }
-    var collapsedDeckIds by remember { mutableStateOf(setOf<Long>()) }
+    var expandedDeckIds by remember { mutableStateOf(setOf<Long>()) }
 
     val apkgPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -168,19 +168,45 @@ fun DeckListScreen(
     val parentIdsWithChildren = remember(decks) {
         decks.mapNotNull { it.deck.parentId }.toSet()
     }
-    val visibleDecks = remember(decks, collapsedDeckIds) {
-        val deckById = decks.associateBy { it.deck.id }
+    val deckById = remember(decks) { decks.associateBy { it.deck.id } }
+    val visibleDecks = remember(decks, expandedDeckIds) {
         decks.filter { item ->
             var parentId = item.deck.parentId
-            var hidden = false
+            var visible = true
             while (parentId != null) {
-                if (parentId in collapsedDeckIds) {
-                    hidden = true
+                if (parentId !in expandedDeckIds) {
+                    visible = false
                     break
                 }
                 parentId = deckById[parentId]?.deck?.parentId
             }
-            !hidden
+            visible
+        }
+    }
+    fun toggleAccordionDeck(targetId: Long) {
+        expandedDeckIds = if (targetId in expandedDeckIds) {
+            // Collapse target and any expanded descendants
+            expandedDeckIds.filterNot { id ->
+                var cur: Long? = id
+                var isDesc = false
+                while (cur != null) {
+                    if (cur == targetId) {
+                        isDesc = true
+                        break
+                    }
+                    cur = deckById[cur]?.deck?.parentId
+                }
+                isDesc
+            }.toSet()
+        } else {
+            // Accordion: keep only target and its ancestor chain, auto-collapsing all other parent topics
+            val chain = mutableSetOf<Long>()
+            var cur: Long? = targetId
+            while (cur != null) {
+                chain.add(cur)
+                cur = deckById[cur]?.deck?.parentId
+            }
+            chain
         }
     }
     val rootDecks = remember(decks) { decks.filter { it.depth == 0 } }
@@ -271,25 +297,15 @@ fun DeckListScreen(
 
                     items(visibleDecks, key = { it.deck.id }) { item ->
                         val hasChildren = item.deck.id in parentIdsWithChildren
-                        val isCollapsed = item.deck.id in collapsedDeckIds
+                        val isCollapsed = item.deck.id !in expandedDeckIds
                         DeckRowCard(
                             item = item,
                             hasChildren = hasChildren,
                             isCollapsed = isCollapsed,
-                            onToggleCollapse = {
-                                collapsedDeckIds = if (isCollapsed) {
-                                    collapsedDeckIds - item.deck.id
-                                } else {
-                                    collapsedDeckIds + item.deck.id
-                                }
-                            },
+                            onToggleCollapse = { toggleAccordionDeck(item.deck.id) },
                             onClick = {
                                 if (hasChildren) {
-                                    collapsedDeckIds = if (isCollapsed) {
-                                        collapsedDeckIds - item.deck.id
-                                    } else {
-                                        collapsedDeckIds + item.deck.id
-                                    }
+                                    toggleAccordionDeck(item.deck.id)
                                 } else {
                                     onOpenDeck(item.deck.id)
                                 }
@@ -587,14 +603,26 @@ private fun DeckRowCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val isExpandedParent = hasChildren && !isCollapsed
+    val containerColor = if (isExpandedParent) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (isExpandedParent) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = (item.depth * 14).dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        color = containerColor,
+        border = BorderStroke(if (isExpandedParent) 1.5.dp else 1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -607,7 +635,7 @@ private fun DeckRowCard(
                     Icon(
                         imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                         contentDescription = if (isCollapsed) "Mở rộng" else "Thu gọn",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (isExpandedParent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -615,7 +643,7 @@ private fun DeckRowCard(
                 Text(
                     text = item.deck.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (isExpandedParent) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

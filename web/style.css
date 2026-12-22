@@ -136,9 +136,16 @@ html, body {
 .deck-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 12px 6px 12px 16px;
-  cursor: pointer; transition: background 0.12s ease;
+  cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease;
 }
 .deck-row:active { background: var(--surface-2); }
+.deck-row.deck-parent.expanded {
+  background: color-mix(in srgb, var(--primary-container) 58%, var(--surface));
+  border: 1.5px solid var(--primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.deck-row.deck-parent.expanded .deck-name { font-weight: 700; }
+.deck-row.deck-parent.expanded .deck-chevron { color: var(--primary); }
 .deck-name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .deck-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
