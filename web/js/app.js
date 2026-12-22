@@ -1,7 +1,8 @@
 import { Rating, CardState, CardQueue, previewAll, scheduleCard } from './fsrs.js';
-import { hasCloze, nextClozeNumber, renderClozeHtml, escapeHtml } from './cloze.js';
+import { nextClozeNumber, renderClozeHtml, escapeHtml } from './cloze.js';
 import { parseCsvOrTxt } from './csv.js';
 import { parseApkgArrayBuffer } from './apkg.js';
+import { Icons } from './icons.js';
 import {
   seedIfEmpty, getAll, createDeck, deleteDeck, saveNote,
   importRowsIntoDeck, updateCardAndLog, undoReview, updateCard,
@@ -12,9 +13,9 @@ import { fetchGitHubDecks, downloadTextFile, downloadBinaryFile } from './github
 const DEFAULT_REPO = 'Hailmit/flipme';
 
 const state = {
-  tab: 'decks', // decks | browse | stats | settings
-  overlay: null, // null | reviewer | editor | library | guide
-  theme: localStorage.getItem('flipme_theme') || 'dark',
+  tab: 'decks',
+  overlay: null,
+  theme: localStorage.getItem('flipme_theme') || 'system',
   githubRepo: localStorage.getItem('flipme_repo') || DEFAULT_REPO,
   githubBranch: localStorage.getItem('flipme_branch') || 'main',
   githubToken: localStorage.getItem('flipme_token') || '',
@@ -22,7 +23,6 @@ const state = {
   notes: [],
   cards: [],
   logs: [],
-  // Reviewer
   reviewDeckId: null,
   currentCard: null,
   isFlipped: false,
@@ -30,21 +30,18 @@ const state = {
   reviewedInSession: 0,
   cardShownAt: 0,
   undoStack: [],
-  // Editor
   editNoteId: null,
   editDeckId: null,
-  // Browser
   browseQuery: '',
   browseFilter: 'all',
-  // GitHub Library
   remoteDecks: [],
   libraryCategory: 'Tất cả',
   libraryQuery: '',
   libraryLoading: false,
   libraryError: null,
   downloadingId: null,
-  // Sheet
-  sheet: null, // null | 'add' | 'newDeck' | 'deckMenu' | 'repoConfig'
+  downloadedIds: new Set(JSON.parse(localStorage.getItem('flipme_downloaded_ids') || '[]')),
+  sheet: null,
   sheetDeckId: null,
   csvTargetDeckId: null
 };
@@ -64,9 +61,12 @@ function showToast(msg) {
 }
 
 function applyTheme() {
-  document.documentElement.setAttribute('data-theme', state.theme);
+  const effective = state.theme === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : state.theme;
+  document.documentElement.setAttribute('data-theme', effective);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = state.theme === 'light' ? '#F6F8FB' : (state.theme === 'amoled' ? '#000000' : '#0B1120');
+  if (meta) meta.content = effective === 'light' ? '#F6F8FB' : (effective === 'amoled' ? '#000000' : '#0B1120');
 }
 
 async function refreshData() {
@@ -189,6 +189,17 @@ async function importApkgData(arrayBuffer, fallbackName) {
   return { totalCards, mediaCount };
 }
 
+function isRemoteDeckDownloaded(item) {
+  const existingNames = new Set(state.decks.map(d => d.name.trim().toLowerCase()));
+  if (existingNames.has(item.name.trim().toLowerCase())) return true;
+  return state.downloadedIds.has(item.id) && existingNames.size > 0;
+}
+
+function markRemoteDeckDownloaded(id) {
+  state.downloadedIds.add(id);
+  localStorage.setItem('flipme_downloaded_ids', JSON.stringify(Array.from(state.downloadedIds)));
+}
+
 async function downloadRemoteDeck(item) {
   state.downloadingId = item.id;
   render();
@@ -196,6 +207,7 @@ async function downloadRemoteDeck(item) {
     if (item.format === 'apkg') {
       const buf = await downloadBinaryFile(item.downloadUrl);
       const { totalCards, mediaCount } = await importApkgData(buf, item.name);
+      markRemoteDeckDownloaded(item.id);
       showToast(`Đã tải "${item.name}": ${totalCards} thẻ${mediaCount ? ` (${mediaCount} ảnh)` : ''}!`);
     } else {
       const text = await downloadTextFile(item.downloadUrl);
@@ -204,6 +216,7 @@ async function downloadRemoteDeck(item) {
       const deckId = await createDeck(item.name);
       const count = await importRowsIntoDeck(deckId, rows);
       await refreshData();
+      markRemoteDeckDownloaded(item.id);
       showToast(`Đã tải offline "${item.name}": ${count} thẻ!`);
     }
   } catch (e) {
@@ -226,15 +239,15 @@ function render() {
 
   if (state.tab === 'decks') {
     topActions = `
-      <button class="icon-btn" id="btnOpenLib" title="Kho GitHub">☁️</button>
-      <button class="icon-btn" id="btnOpenGuide" title="Hướng dẫn & Prompt">❓</button>
+      <button class="icon-btn" id="btnOpenLib" title="Kho GitHub">${Icons.cloudDownload(22)}</button>
+      <button class="icon-btn" id="btnOpenGuide" title="Hướng dẫn & Prompt">${Icons.help(22)}</button>
     `;
     bodyHtml = buildDecksHtml();
   } else if (state.tab === 'browse') {
     title = `Duyệt thẻ (${getFilteredBrowserCards().length})`;
     bodyHtml = buildBrowseHtml();
   } else if (state.tab === 'stats') {
-    title = 'Thống kê';
+    title = 'Thống kê học tập';
     bodyHtml = buildStatsHtml();
   } else {
     title = 'Cài đặt';
@@ -244,16 +257,24 @@ function render() {
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
-        <h1>${title}</h1>
+        <div class="topbar-left"><h1>${title}</h1></div>
         <div class="topbar-actions">${topActions}</div>
       </header>
       <main class="content">${bodyHtml}</main>
-      ${state.tab === 'decks' ? `<button class="fab" id="btnFab">+</button>` : ''}
+      ${state.tab === 'decks' ? `<button class="fab" id="btnFab" aria-label="Thêm mới">${Icons.add(26)}</button>` : ''}
       <nav class="bottom-nav">
-        <button class="nav-item ${state.tab === 'decks' ? 'active' : ''}" data-tab="decks"><span class="ico">🗂️</span>Bộ thẻ</button>
-        <button class="nav-item ${state.tab === 'browse' ? 'active' : ''}" data-tab="browse"><span class="ico">🔍</span>Duyệt thẻ</button>
-        <button class="nav-item ${state.tab === 'stats' ? 'active' : ''}" data-tab="stats"><span class="ico">📊</span>Thống kê</button>
-        <button class="nav-item ${state.tab === 'settings' ? 'active' : ''}" data-tab="settings"><span class="ico">⚙️</span>Cài đặt</button>
+        <button class="nav-item ${state.tab === 'decks' ? 'active' : ''}" data-tab="decks">
+          <div class="nav-pill">${Icons.decks(20)}</div><span>Bộ thẻ</span>
+        </button>
+        <button class="nav-item ${state.tab === 'browse' ? 'active' : ''}" data-tab="browse">
+          <div class="nav-pill">${Icons.search(20)}</div><span>Duyệt thẻ</span>
+        </button>
+        <button class="nav-item ${state.tab === 'stats' ? 'active' : ''}" data-tab="stats">
+          <div class="nav-pill">${Icons.stats(20)}</div><span>Thống kê</span>
+        </button>
+        <button class="nav-item ${state.tab === 'settings' ? 'active' : ''}" data-tab="settings">
+          <div class="nav-pill">${Icons.settings(20)}</div><span>Cài đặt</span>
+        </button>
       </nav>
     </div>
     ${buildSheetHtml()}
@@ -263,7 +284,7 @@ function render() {
 
 function buildDecksHtml() {
   if (!state.decks.length) {
-    return `<div style="text-align:center;color:var(--muted);margin-top:80px;">Chưa có bộ thẻ nào.<br/>Bấm nút + để tạo hoặc tải từ GitHub!</div>`;
+    return `<div style="text-align:center;color:var(--muted);margin-top:80px;">Chưa có bộ thẻ nào.<br/>Nhấn nút + để tạo hoặc tải bộ thẻ!</div>`;
   }
   const deckStats = state.decks.map(d => ({ deck: d, counts: getDeckCounts(d.id) }));
   const totalDue = deckStats.reduce((s, x) => s + x.counts.newCount + x.counts.learningCount + x.counts.reviewCount, 0);
@@ -271,11 +292,11 @@ function buildDecksHtml() {
 
   const banner = nextDeck ? `
     <div class="banner">
-      <div>
+      <div style="min-width:0;flex:1;">
         <div class="banner-title">Cần học hôm nay: ${totalDue} thẻ</div>
         <div class="banner-sub">Tiếp tục với ${escapeHtml(nextDeck.deck.name)}</div>
       </div>
-      <button class="btn tonal" data-study="${nextDeck.deck.id}">▶ Học ngay</button>
+      <button class="btn tonal" data-study="${nextDeck.deck.id}">${Icons.play(16)} Học ngay</button>
     </div>
   ` : '';
 
@@ -289,7 +310,7 @@ function buildDecksHtml() {
         <span class="pill ${counts.newCount ? 'blue' : 'zero'}">${counts.newCount}</span>
         <span class="pill ${counts.learningCount ? 'orange' : 'zero'}">${counts.learningCount}</span>
         <span class="pill ${counts.reviewCount ? 'green' : 'zero'}">${counts.reviewCount}</span>
-        <button class="icon-btn" data-deck-menu="${deck.id}">⋮</button>
+        <button class="icon-btn muted" data-deck-menu="${deck.id}">${Icons.moreVert(20)}</button>
       </div>
     </div>
   `).join('');
@@ -325,19 +346,22 @@ function buildBrowseHtml() {
   ];
   const list = getFilteredBrowserCards();
   return `
-    <input id="browseSearch" class="input" placeholder="Tìm từ vựng, nghĩa hoặc bộ thẻ..." value="${escapeHtml(state.browseQuery)}" />
+    <div class="search-wrap">
+      <span class="search-ico">${Icons.search(18)}</span>
+      <input id="browseSearch" class="input" placeholder="Tìm từ vựng, nghĩa hoặc bộ thẻ..." value="${escapeHtml(state.browseQuery)}" />
+    </div>
     <div class="chips">
       ${filters.map(([k, l]) => `<button class="chip ${state.browseFilter === k ? 'active' : ''}" data-filter="${k}">${l}</button>`).join('')}
     </div>
     ${list.length ? list.slice(0, 200).map(({ card, note, deck }) => `
-      <div class="card" style="display:flex;align-items:center;gap:10px;${card.queue === CardQueue.SUSPENDED ? 'opacity:0.55;' : ''}">
+      <div class="card" style="display:flex;align-items:center;gap:8px;${card.queue === CardQueue.SUSPENDED ? 'opacity:0.55;' : ''}">
         <div style="flex:1;min-width:0;cursor:pointer;" data-edit-note="${note.id}" data-edit-deck="${deck.id}">
           <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(note.front)}</div>
           <div class="deck-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(note.back || '(Cloze)')}</div>
           <div style="font-size:11px;color:var(--primary);margin-top:4px;">${escapeHtml(deck.name)}${card.queue === CardQueue.SUSPENDED ? ' • Đang tạm ngưng' : ''}</div>
         </div>
-        <button class="icon-btn" data-toggle-suspend="${card.id}" title="Tạm ngưng">${card.queue === CardQueue.SUSPENDED ? '▶️' : '⏸️'}</button>
-        <button class="icon-btn" data-del-note="${note.id}" title="Xóa">🗑️</button>
+        <button class="icon-btn muted" data-toggle-suspend="${card.id}" title="Tạm ngưng">${card.queue === CardQueue.SUSPENDED ? Icons.play(18) : Icons.pause(18)}</button>
+        <button class="icon-btn muted" data-del-note="${note.id}" title="Xóa">${Icons.delete(18)}</button>
       </div>
     `).join('') : `<div style="text-align:center;color:var(--muted);margin-top:40px;">Không tìm thấy thẻ nào.</div>`}
   `;
@@ -388,7 +412,7 @@ function buildStatsHtml() {
     </div>
 
     <div class="card">
-      <div style="font-weight:700;margin-bottom:6px;">7 ngày gần nhất</div>
+      <div style="font-weight:600;margin-bottom:6px;">7 ngày gần nhất</div>
       <div class="bar-chart">
         ${last7.map(d => `
           <div class="bar-col">
@@ -401,17 +425,17 @@ function buildStatsHtml() {
     </div>
 
     <div class="card">
-      <div style="font-weight:700;">Phân bố trạng thái thẻ</div>
+      <div style="font-weight:600;">Phân bố trạng thái thẻ</div>
       <div class="stacked-bar">
         <div style="width:${(newC / total) * 100}%;background:var(--blue);"></div>
         <div style="width:${(learnC / total) * 100}%;background:var(--orange);"></div>
         <div style="width:${(youngC / total) * 100}%;background:var(--cyan);"></div>
         <div style="width:${(matureC / total) * 100}%;background:var(--green);"></div>
       </div>
-      <div class="deck-sub" style="display:flex;justify-content:space-between;margin-top:6px;"><span>Thẻ mới</span><b style="color:var(--blue);">${newC}</b></div>
-      <div class="deck-sub" style="display:flex;justify-content:space-between;margin-top:4px;"><span>Đang học</span><b style="color:var(--orange);">${learnC}</b></div>
-      <div class="deck-sub" style="display:flex;justify-content:space-between;margin-top:4px;"><span>Thẻ non (&lt;21d)</span><b style="color:var(--cyan);">${youngC}</b></div>
-      <div class="deck-sub" style="display:flex;justify-content:space-between;margin-top:4px;"><span>Thẻ vững (≥21d)</span><b style="color:var(--green);">${matureC}</b></div>
+      <div class="dist-row"><span><span class="dot" style="background:var(--blue);"></span>Thẻ mới (New)</span><b style="color:var(--blue);">${newC} thẻ</b></div>
+      <div class="dist-row"><span><span class="dot" style="background:var(--orange);"></span>Đang học (Learning)</span><b style="color:var(--orange);">${learnC} thẻ</b></div>
+      <div class="dist-row"><span><span class="dot" style="background:var(--cyan);"></span>Thẻ non (&lt;21d)</span><b style="color:var(--cyan);">${youngC} thẻ</b></div>
+      <div class="dist-row"><span><span class="dot" style="background:var(--green);"></span>Thẻ vững (≥21d)</span><b style="color:var(--green);">${matureC} thẻ</b></div>
     </div>
   `;
 }
@@ -420,56 +444,62 @@ function buildSettingsHtml() {
   return `
     <div class="group-title">GIAO DIỆN</div>
     <div class="segmented">
+      <button class="${state.theme === 'system' ? 'active' : ''}" data-theme-set="system">Hệ thống</button>
       <button class="${state.theme === 'light' ? 'active' : ''}" data-theme-set="light">Sáng</button>
       <button class="${state.theme === 'dark' ? 'active' : ''}" data-theme-set="dark">Tối</button>
-      <button class="${state.theme === 'amoled' ? 'active' : ''}" data-theme-set="amoled">AMOLED</button>
+      <button class="${state.theme === 'amoled' ? 'active' : ''}" data-theme-set="amoled">Đen</button>
     </div>
 
-    <div class="group-title">KHO BỘ THẺ GITHUB</div>
+    <div class="group-title">GITHUB & KHO BỘ THẺ</div>
     <div class="list-group">
       <div class="list-row" id="rowOpenLib">
-        <div>
-          <div class="list-row-title">☁️ Kho bộ thẻ GitHub</div>
-          <div class="list-row-sub">Repo: ${escapeHtml(state.githubRepo)} (${escapeHtml(state.githubBranch)})</div>
+        <span class="list-row-ico">${Icons.cloudDownload(22)}</span>
+        <div class="list-row-body">
+          <div class="list-row-title">Kho bộ thẻ GitHub</div>
+          <div class="list-row-sub">Đang kết nối: ${escapeHtml(state.githubRepo)}</div>
         </div>
-        <span>›</span>
+        <span class="list-row-trail">${Icons.chevronRight(20)}</span>
       </div>
       <div class="list-row" id="rowConfigRepo">
-        <div>
-          <div class="list-row-title">🔗 Đổi GitHub Repo / Token</div>
-          <div class="list-row-sub">Hỗ trợ cả Repo Public và Private</div>
+        <span class="list-row-ico">${Icons.link(22)}</span>
+        <div class="list-row-body">
+          <div class="list-row-title">Cấu hình GitHub Repo</div>
+          <div class="list-row-sub">${escapeHtml(state.githubRepo)} (${escapeHtml(state.githubBranch)})</div>
         </div>
-        <span>›</span>
+        <span class="list-row-trail">${Icons.chevronRight(20)}</span>
       </div>
     </div>
 
-    <div class="group-title">TIẾN TRÌNH & SAO LƯU (INDEXEDDB)</div>
+    <div class="group-title">DỮ LIỆU & HƯỚNG DẪN</div>
     <div class="list-group">
       <div class="list-row" id="rowExportBackup">
-        <div>
-          <div class="list-row-title">💾 Xuất bản sao lưu JSON (kèm tiến trình FSRS)</div>
-          <div class="list-row-sub">Lưu toàn bộ thẻ, lịch ôn và chuỗi Streak</div>
+        <span class="list-row-ico">${Icons.backup(22)}</span>
+        <div class="list-row-body">
+          <div class="list-row-title">Sao lưu JSON (kèm tiến trình FSRS)</div>
+          <div class="list-row-sub">Xuất toàn bộ bộ thẻ, lịch ôn và chuỗi Streak</div>
         </div>
-        <span>›</span>
+        <span class="list-row-trail">${Icons.chevronRight(20)}</span>
       </div>
       <div class="list-row" id="rowRestoreBackup">
-        <div>
-          <div class="list-row-title">📂 Khôi phục từ file Backup JSON</div>
+        <span class="list-row-ico">${Icons.fileOpen(22)}</span>
+        <div class="list-row-body">
+          <div class="list-row-title">Khôi phục từ file Backup JSON</div>
           <div class="list-row-sub">Phục hồi tiến trình từ thiết bị khác</div>
         </div>
-        <span>›</span>
+        <span class="list-row-trail">${Icons.chevronRight(20)}</span>
       </div>
       <div class="list-row" id="rowOpenGuide">
-        <div>
-          <div class="list-row-title">❓ Hướng dẫn & Prompt AI NotebookLM</div>
-          <div class="list-row-sub">Copy 1 chạm các prompt tạo thẻ Basic & Cloze</div>
+        <span class="list-row-ico">${Icons.help(22)}</span>
+        <div class="list-row-body">
+          <div class="list-row-title">Hướng dẫn & Prompt AI</div>
+          <div class="list-row-sub">Quy trình tạo thẻ từ PDF + Copy Prompt NotebookLM</div>
         </div>
-        <span>›</span>
+        <span class="list-row-trail">${Icons.chevronRight(20)}</span>
       </div>
     </div>
 
-    <div style="text-align:center;color:var(--muted);font-size:12px;margin-top:20px;">
-      FlipMe Web / iOS PWA • FSRS-5 • Offline-first
+    <div style="text-align:center;color:var(--muted);font-size:12px;margin-top:20px;opacity:0.75;">
+      FlipMe v0.6.2 PWA • FSRS-5 • Offline-first
     </div>
   `;
 }
@@ -480,12 +510,25 @@ function buildSheetHtml() {
     return `
       <div class="sheet-backdrop" id="sheetBackdrop">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <h3>Thêm nội dung</h3>
           <div class="list-group">
-            <div class="list-row" id="shAddCard"><div><div class="list-row-title">📝 Thêm thẻ mới</div><div class="list-row-sub">Basic, 2 chiều hoặc Cloze đục lỗ</div></div></div>
-            <div class="list-row" id="shNewDeck"><div><div class="list-row-title">📁 Tạo bộ thẻ mới</div><div class="list-row-sub">Nhóm thẻ theo môn học</div></div></div>
-            <div class="list-row" id="shImportApkg"><div><div class="list-row-title">📦 Nhập bộ thẻ Anki (.apkg)</div><div class="list-row-sub">Đọc trực tiếp từ Tệp trên iPhone/máy (kèm ảnh & Cloze)</div></div></div>
-            <div class="list-row" id="shOpenLib"><div><div class="list-row-title">☁️ Tải từ Kho GitHub</div><div class="list-row-sub">Tự quét .csv / .tsv / .txt / .apkg về học offline</div></div></div>
+            <div class="list-row" id="shAddCard">
+              <span class="list-row-ico">${Icons.noteAdd(22)}</span>
+              <div class="list-row-body"><div class="list-row-title">Thêm thẻ mới</div><div class="list-row-sub">Tạo thẻ Basic, 2 chiều hoặc Cloze đục lỗ</div></div>
+            </div>
+            <div class="list-row" id="shNewDeck">
+              <span class="list-row-ico">${Icons.newFolder(22)}</span>
+              <div class="list-row-body"><div class="list-row-title">Tạo bộ thẻ mới</div><div class="list-row-sub">Nhóm thẻ theo môn học hoặc chủ đề</div></div>
+            </div>
+            <div class="list-row" id="shImportApkg">
+              <span class="list-row-ico">${Icons.fileOpen(22)}</span>
+              <div class="list-row-body"><div class="list-row-title">Nhập bộ thẻ Anki (.apkg)</div><div class="list-row-sub">Tự động giải nén thẻ, Cloze và ảnh media</div></div>
+            </div>
+            <div class="list-row" id="shOpenLib">
+              <span class="list-row-ico">${Icons.cloudDownload(22)}</span>
+              <div class="list-row-body"><div class="list-row-title">Tải từ Kho GitHub</div><div class="list-row-sub">Chọn file .csv, .txt, .apkg về học offline</div></div>
+            </div>
           </div>
         </div>
       </div>`;
@@ -494,9 +537,10 @@ function buildSheetHtml() {
     return `
       <div class="sheet-backdrop" id="sheetBackdrop">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <h3>Tạo bộ thẻ mới</h3>
           <input id="newDeckName" class="input" placeholder="VD: IELTS Collocations" autofocus />
-          <div style="display:flex;gap:8px;margin-top:12px;">
+          <div style="display:flex;gap:8px;margin-top:14px;">
             <button class="btn outline" style="flex:1;" id="btnCloseSheet">Hủy</button>
             <button class="btn" style="flex:1;" id="btnConfirmNewDeck">Tạo</button>
           </div>
@@ -509,11 +553,21 @@ function buildSheetHtml() {
     return `
       <div class="sheet-backdrop" id="sheetBackdrop">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <h3>${escapeHtml(deck.name)}</h3>
           <div class="list-group">
-            <div class="list-row" id="dmAddCard"><div class="list-row-title">📝 Thêm thẻ vào bộ này</div></div>
-            <div class="list-row" id="dmImportCsv"><div class="list-row-title">📥 Nhập từ file CSV / TXT</div></div>
-            <div class="list-row" id="dmDeleteDeck"><div class="list-row-title" style="color:var(--red);">🗑️ Xóa bộ thẻ này</div></div>
+            <div class="list-row" id="dmAddCard">
+              <span class="list-row-ico">${Icons.noteAdd(20)}</span>
+              <div class="list-row-body"><div class="list-row-title">Thêm thẻ vào bộ này</div></div>
+            </div>
+            <div class="list-row" id="dmImportCsv">
+              <span class="list-row-ico">${Icons.fileOpen(20)}</span>
+              <div class="list-row-body"><div class="list-row-title">Nhập từ file CSV / TXT</div></div>
+            </div>
+            <div class="list-row" id="dmDeleteDeck">
+              <span class="list-row-ico" style="color:var(--red);">${Icons.delete(20)}</span>
+              <div class="list-row-body"><div class="list-row-title" style="color:var(--red);">Xóa bộ thẻ</div></div>
+            </div>
           </div>
         </div>
       </div>`;
@@ -522,14 +576,15 @@ function buildSheetHtml() {
     return `
       <div class="sheet-backdrop" id="sheetBackdrop">
         <div class="sheet">
+          <div class="sheet-handle"></div>
           <h3>Cấu hình GitHub Repo</h3>
           <label class="label">Repo (username/ten-repo)</label>
           <input id="cfgRepo" class="input" value="${escapeHtml(state.githubRepo)}" placeholder="Hailmit/flipme" />
           <label class="label">Nhánh (Branch)</label>
           <input id="cfgBranch" class="input" value="${escapeHtml(state.githubBranch)}" placeholder="main" />
           <label class="label">GitHub Token (để trống nếu Repo Public)</label>
-          <input id="cfgToken" class="input" value="${escapeHtml(state.githubToken)}" placeholder="ghp_..." />
-          <div style="display:flex;gap:8px;margin-top:14px;">
+          <input id="cfgToken" class="input" value="${escapeHtml(state.githubToken)}" placeholder="Để trống nếu Repo Public" />
+          <div style="display:flex;gap:8px;margin-top:16px;">
             <button class="btn outline" style="flex:1;" id="btnCloseSheet">Hủy</button>
             <button class="btn" style="flex:1;" id="btnSaveRepo">Lưu</button>
           </div>
@@ -550,15 +605,16 @@ function renderReviewer() {
     appEl.innerHTML = `
       <div class="screen">
         <header class="topbar">
-          <button class="icon-btn" id="btnBack">←</button>
-          <h1>${escapeHtml(deck?.name || 'Học thẻ')}</h1>
-          <div style="width:38px;"></div>
+          <div class="topbar-left">
+            <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+            <h1>${escapeHtml(deck?.name || 'Học thẻ')}</h1>
+          </div>
         </header>
         <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;">
-          <div style="font-size:54px;">🎉</div>
-          <h2 style="margin:12px 0 8px;">Hoàn thành phiên học!</h2>
-          <p style="color:var(--muted);margin:0 0 24px;">Bạn đã ôn ${state.reviewedInSession} thẻ. Toàn bộ tiến trình FSRS-5 đã được lưu offline trên máy.</p>
-          <button class="btn" id="btnDoneBack">Quay về Bộ thẻ</button>
+          <div style="color:var(--green);">${Icons.checkCircle(64)}</div>
+          <h2 style="margin:14px 0 8px;">Hoàn thành phiên học!</h2>
+          <p style="color:var(--muted);margin:0 0 24px;font-size:14px;">Bạn đã ôn ${state.reviewedInSession} thẻ. Toàn bộ tiến trình FSRS-5 đã được lưu offline trên máy.</p>
+          <button class="btn" id="btnDoneBack">Quay về danh sách bộ thẻ</button>
         </div>
       </div>`;
     document.getElementById('btnBack').onclick = () => { state.overlay = null; render(); };
@@ -586,15 +642,17 @@ function renderReviewer() {
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
-        <button class="icon-btn" id="btnBack">←</button>
-        <div class="pills">
-          <span class="pill blue">${counts.newCount}</span>
-          <span class="pill orange">${counts.learningCount}</span>
-          <span class="pill green">${counts.reviewCount}</span>
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+          <div class="pills">
+            <span class="pill blue">${counts.newCount}</span>
+            <span class="pill orange">${counts.learningCount}</span>
+            <span class="pill green">${counts.reviewCount}</span>
+          </div>
         </div>
         <div class="topbar-actions">
-          <button class="icon-btn" id="btnUndo" ${state.undoStack.length ? '' : 'disabled'} title="Hoàn tác">↩️</button>
-          <button class="icon-btn" id="btnSuspend" title="Tạm ngưng">⏸️</button>
+          <button class="icon-btn" id="btnUndo" ${state.undoStack.length ? '' : 'disabled'} title="Hoàn tác">${Icons.undo(20)}</button>
+          <button class="icon-btn" id="btnSuspend" title="Tạm ngưng">${Icons.pause(20)}</button>
         </div>
       </header>
       <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
@@ -608,7 +666,7 @@ function renderReviewer() {
                 ${frontImg ? `<img src="${escapeHtml(frontImg)}" alt="front" />` : ''}
                 <div>${frontHtml}</div>
               </div>
-              <div class="face-hint">${state.reviewedInSession === 0 ? 'Chạm vào thẻ để lật' : ''}</div>
+              <div class="face-hint">${state.reviewedInSession === 0 ? 'Chạm thẻ để lật' : ''}</div>
             </div>
             <div class="flip-face back">
               <span class="face-badge green">ĐÁP ÁN</span>
@@ -657,17 +715,19 @@ function renderEditor() {
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
-        <button class="icon-btn" id="btnBack">←</button>
-        <h1>${existing ? 'Sửa thẻ' : 'Thêm thẻ mới'}</h1>
-        <button class="btn" id="btnSaveNote" style="padding:8px 14px;">Lưu</button>
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+          <h1>${existing ? 'Sửa thẻ' : 'Thêm thẻ mới'}</h1>
+        </div>
+        <button class="btn" id="btnSaveNote" style="padding:8px 16px;">Lưu</button>
       </header>
       <main class="content">
-        <label class="label">Bộ thẻ</label>
+        <label class="label">Bộ thẻ (Deck)</label>
         <select id="edDeck" class="select">
           ${state.decks.map(d => `<option value="${d.id}" ${d.id === deckId ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
         </select>
 
-        <label class="label">Loại thẻ</label>
+        <label class="label">Loại thẻ (Note Type)</label>
         <select id="edType" class="select" ${existing ? 'disabled' : ''}>
           <option value="basic" ${noteType === 'basic' ? 'selected' : ''}>Basic</option>
           <option value="reversed" ${noteType === 'reversed' ? 'selected' : ''}>Basic (2 chiều)</option>
@@ -675,15 +735,15 @@ function renderEditor() {
         </select>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
-          <label class="label" style="margin:0;" id="lblFront">Mặt trước</label>
-          <button class="btn tonal ${noteType === 'cloze' ? '' : 'hidden'}" id="btnClozeWrap" style="padding:6px 10px;font-size:12px;">[...] Đục lỗ</button>
+          <label class="label" style="margin:0;">Mặt trước</label>
+          <button class="btn tonal ${noteType === 'cloze' ? '' : 'hidden'}" id="btnClozeWrap" style="padding:6px 12px;font-size:12px;">[...] Đục lỗ</button>
         </div>
         <textarea id="edFront" class="textarea" placeholder="Nhập câu hỏi hoặc câu Cloze...">${escapeHtml(existing?.front || '')}</textarea>
 
-        <label class="label" id="lblBack">Mặt sau</label>
-        <textarea id="edBack" class="textarea" placeholder="Nhập đáp án hoặc ghi chú thêm...">${escapeHtml(existing?.back || '')}</textarea>
+        <label class="label">Mặt sau / Ghi chú thêm</label>
+        <textarea id="edBack" class="textarea" placeholder="Nhập đáp án hoặc giải thích...">${escapeHtml(existing?.back || '')}</textarea>
 
-        <label class="label">Tags (cách nhau bằng dấu phẩy)</label>
+        <label class="label">Nhãn (Tags, cách nhau bởi dấu phẩy)</label>
         <input id="edTags" class="input" value="${escapeHtml((existing?.tags || []).join(', '))}" placeholder="ielts, vocab" />
       </main>
     </div>`;
@@ -741,40 +801,48 @@ function renderLibrary() {
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
-        <button class="icon-btn" id="btnBack">←</button>
-        <h1>Kho bộ thẻ GitHub</h1>
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+          <h1>Kho bộ thẻ GitHub</h1>
+        </div>
         <div class="topbar-actions">
-          <button class="icon-btn" id="btnRefreshLib">↻</button>
-          <button class="icon-btn" id="btnEditRepo">⚙️</button>
+          <button class="icon-btn" id="btnRefreshLib" title="Làm mới">${Icons.refresh(22)}</button>
+          <button class="icon-btn" id="btnEditRepo" title="Cấu hình">${Icons.settings(20)}</button>
         </div>
       </header>
       <main class="content">
         <div class="banner">
-          <div>
+          <div style="min-width:0;flex:1;">
             <div class="banner-title">Repo: ${escapeHtml(state.githubRepo)}</div>
             <div class="banner-sub">Tự phân loại theo thư mục con trong decks/</div>
           </div>
         </div>
         ${!state.libraryLoading && !state.libraryError && state.remoteDecks.length ? `
-          <input id="libSearch" class="input" placeholder="Tìm bộ thẻ theo tên hoặc lĩnh vực..." value="${escapeHtml(state.libraryQuery)}" />
+          <div class="search-wrap">
+            <span class="search-ico">${Icons.search(18)}</span>
+            <input id="libSearch" class="input" placeholder="Tìm bộ thẻ theo tên hoặc lĩnh vực..." value="${escapeHtml(state.libraryQuery)}" />
+          </div>
           <div class="chips">
             ${categories.map(cat => `<button class="chip ${state.libraryCategory === cat ? 'active' : ''}" data-lib-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`).join('')}
           </div>
         ` : ''}
         ${state.libraryLoading ? `<div style="text-align:center;color:var(--muted);margin-top:40px;">Đang quét thư mục decks/ từ GitHub...</div>` : ''}
         ${state.libraryError ? `<div class="card" style="color:var(--red);">${escapeHtml(state.libraryError)}</div>` : ''}
-        ${!state.libraryLoading && !state.libraryError ? filtered.map(item => `
+        ${!state.libraryLoading && !state.libraryError ? filtered.map(item => {
+          const downloaded = isRemoteDeckDownloaded(item);
+          const busy = state.downloadingId === item.id;
+          return `
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div style="font-weight:700;">${escapeHtml(item.name)}</div>
               <span class="pill blue">${escapeHtml(item.category)} • ${item.format.toUpperCase()}</span>
             </div>
             <div class="deck-sub" style="margin:6px 0 10px;">${escapeHtml(item.description)}</div>
-            <button class="btn tonal" data-dl-deck="${escapeHtml(item.id)}" ${state.downloadingId === item.id ? 'disabled' : ''}>
-              ${state.downloadingId === item.id ? 'Đang tải...' : '☁️ Tải về học offline'}
+            <button class="btn ${downloaded ? 'downloaded' : 'tonal'}" data-dl-deck="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}>
+              ${busy ? 'Đang tải...' : (downloaded ? `${Icons.checkCircle(16)} Đã tải` : `${Icons.cloudDownload(17)} Tải về học`)}
             </button>
-          </div>
-        `).join('') : ''}
+          </div>`;
+        }).join('') : ''}
       </main>
     </div>
     ${buildSheetHtml()}`;
@@ -792,7 +860,11 @@ function renderLibrary() {
   document.querySelectorAll('[data-dl-deck]').forEach(btn => {
     btn.onclick = () => {
       const item = state.remoteDecks.find(x => x.id === btn.dataset.dlDeck);
-      if (item) downloadRemoteDeck(item);
+      if (!item) return;
+      if (isRemoteDeckDownloaded(item) && !confirm(`Bộ "${item.name}" đã có trên máy. Bạn có muốn tải thêm bản mới không?`)) {
+        return;
+      }
+      downloadRemoteDeck(item);
     };
   });
   bindSheetEvents();
@@ -805,24 +877,25 @@ function renderGuide() {
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
-        <button class="icon-btn" id="btnBack">←</button>
-        <h1>Hướng dẫn & Prompt AI</h1>
-        <div style="width:38px;"></div>
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+          <h1>Hướng dẫn & Prompt AI</h1>
+        </div>
       </header>
       <main class="content">
         <div class="card">
-          <div style="font-weight:700;margin-bottom:6px;">📱 Cài ra màn hình chính iPhone (PWA)</div>
-          <div class="deck-sub">Mở trang này bằng <b>Safari</b> → bấm nút <b>Chia sẻ (⬆️)</b> → chọn <b>Thêm vào MH chính</b> để dùng toàn màn hình & offline 100%.</div>
+          <div style="font-weight:700;margin-bottom:6px;">Cài ra màn hình chính iPhone / Android</div>
+          <div class="deck-sub"><b>iPhone (Safari):</b> Bấm nút Chia sẻ → Thêm vào MH chính.<br/><b>Android (Chrome):</b> Bấm ⋮ → Cài đặt ứng dụng.</div>
         </div>
         <div class="card">
           <div style="font-weight:700;margin-bottom:6px;">Prompt 1: Tạo thẻ Basic (NotebookLM)</div>
           <div class="code-box">${escapeHtml(promptBasic)}</div>
-          <button class="btn tonal" id="copyP1">📋 Copy Prompt Basic</button>
+          <button class="btn tonal" id="copyP1">${Icons.copy(15)} Copy Prompt Basic</button>
         </div>
         <div class="card">
           <div style="font-weight:700;margin-bottom:6px;">Prompt 2: Tạo thẻ Cloze điền khuyết (NotebookLM)</div>
           <div class="code-box">${escapeHtml(promptCloze)}</div>
-          <button class="btn tonal" id="copyP2">📋 Copy Prompt Cloze</button>
+          <button class="btn tonal" id="copyP2">${Icons.copy(15)} Copy Prompt Cloze</button>
         </div>
       </main>
     </div>`;
@@ -855,7 +928,6 @@ function bindMainEvents() {
     };
   });
 
-  // Browse
   const search = document.getElementById('browseSearch');
   if (search) {
     search.oninput = (e) => { state.browseQuery = e.target.value; render(); document.getElementById('browseSearch')?.focus(); };
@@ -889,7 +961,6 @@ function bindMainEvents() {
     };
   });
 
-  // Settings
   document.querySelectorAll('[data-theme-set]').forEach(btn => {
     btn.onclick = () => {
       state.theme = btn.dataset.themeSet;
@@ -1005,7 +1076,6 @@ jsonInput.onchange = async (e) => {
   }
 };
 
-// Bootstrap
 (async function init() {
   applyTheme();
   if (navigator.storage?.persist) {

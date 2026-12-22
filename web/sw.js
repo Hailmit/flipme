@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flipme-pwa-v4';
+const CACHE_NAME = 'flipme-pwa-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './manifest.webmanifest',
   './icon.svg',
   './js/app.js',
+  './js/icons.js',
   './js/apkg.js',
   './js/fsrs.js',
   './js/cloze.js',

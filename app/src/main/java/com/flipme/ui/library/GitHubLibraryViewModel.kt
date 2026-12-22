@@ -48,6 +48,18 @@ class GitHubLibraryViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            repository.observeDecks().collect { existingDecks ->
+                val existingNames = existingDecks.map { it.name.trim().lowercase() }.toSet()
+                val matchedIds = _uiState.value.items
+                    .filter { it.name.trim().lowercase() in existingNames }
+                    .map { it.id }
+                    .toSet()
+                if (matchedIds.isNotEmpty()) {
+                    _uiState.update { it.copy(downloadedIds = it.downloadedIds + matchedIds) }
+                }
+            }
+        }
     }
 
     fun saveConfigAndRefresh(repo: String, branch: String, token: String) {

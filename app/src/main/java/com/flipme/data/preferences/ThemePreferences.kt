@@ -13,10 +13,14 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "flipme_prefs")
 
 data class GitHubConfig(
-    val repo: String = "",
+    val repo: String = DEFAULT_GITHUB_REPO,
     val branch: String = "main",
     val token: String = ""
-)
+) {
+    companion object {
+        const val DEFAULT_GITHUB_REPO = "Hailmit/flipme"
+    }
+}
 
 data class ReminderConfig(
     val enabled: Boolean = false,
@@ -39,7 +43,7 @@ class ThemePreferences(private val context: Context) {
 
     val githubConfig: Flow<GitHubConfig> = context.dataStore.data.map { prefs ->
         GitHubConfig(
-            repo = prefs[githubRepoKey].orEmpty(),
+            repo = prefs[githubRepoKey]?.ifBlank { GitHubConfig.DEFAULT_GITHUB_REPO } ?: GitHubConfig.DEFAULT_GITHUB_REPO,
             branch = prefs[githubBranchKey]?.ifBlank { "main" } ?: "main",
             token = prefs[githubTokenKey].orEmpty()
         )
