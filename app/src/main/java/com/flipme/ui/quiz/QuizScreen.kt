@@ -157,9 +157,26 @@ fun QuizScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(24.dp))
+                    if (state.wrongQuestions.isNotEmpty()) {
+                        Button(
+                            onClick = { viewModel.retryWrongQuestions() },
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = "Ôn lại ${state.wrongQuestions.size} câu vừa sai",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(onClick = onBack) { Text("Quay về") }
-                        Button(onClick = { viewModel.startNewQuiz() }) { Text("Làm lại") }
+                        if (state.wrongQuestions.isNotEmpty()) {
+                            OutlinedButton(onClick = { viewModel.startNewQuiz() }) { Text("Làm đề mới") }
+                        } else {
+                            Button(onClick = { viewModel.startNewQuiz() }) { Text("Làm lại") }
+                        }
                     }
                 }
             }

@@ -8,16 +8,16 @@ A lightweight, offline-first flashcard app for **Android** (Kotlin + Jetpack Com
 
 ## English
 
-### Key Features (`v0.7.0`)
+### Key Features (`v0.7.1`)
 * **FSRS-5 Spaced Repetition:** Pure-Kotlin (Android) and Pure-JS (PWA) FSRS-5 scheduler with live interval previews (`Again / Hard / Good / Easy`), intraday learning steps, configurable daily caps, and desired retention.
-* **Quick Quiz Mode (A/B/C/D):** Launch a 4-choice multiple-choice quiz (up to 20 shuffled cards + smart distractors) from any deck's `⋮` menu with instant Green/Red feedback and score summary — without modifying your FSRS-5 schedule.
+* **Smart Weighted Quick Quiz (A/B/C/D):** Launch a 4-choice quiz (up to 20 cards) from any deck's `⋮` menu — automatically prioritizes struggling/new/due cards and reduces mature (`≥ 21d`) card frequency, with instant Green/Red feedback and one-tap **Retry Wrong Questions** at the end without modifying FSRS-5 scheduling.
 * **Built-in Text-to-Speech (TTS):** One-tap speaker button (`🔊`) in both Reviewer and Quiz screens — 100% offline with automatic language detection (**English / Vietnamese / Japanese**) and natural voice selection.
 * **Daily Goal Slider:** Set an achievable daily target (`5–100` cards/day in steps of 5, with quick `10 / 20 / 30 / 50` presets) and track daily completion with a live progress banner.
 * **3D Flip Animation & Desktop Shortcuts:** Smooth 3D card flip (`rotationY` with perspective) — tap anywhere on the card to flip back and forth, with session progress bar, Undo, Flags, Bury, and Suspend. On Desktop Web, press `Space` to flip, `1–4` to rate, and `Ctrl+Z` to undo.
 * **3 Note Types + Image Support:**
   * *Basic* & *Basic (Reversed)*
   * *Cloze Deletion* (`{{c1::answer}}` and `{{c1::answer::hint}}`) with one-tap `[...]` Cloze button in the editor.
-  * Attach local images on Android (auto-compressed to offline WebP) or online image URLs.
+  * Attach local images on **both Android & Web/iOS PWA** (auto-compressed to offline WebP/JPEG) or online image URLs.
 * **Grouped Decks & Flexible Import/Export:**
   * **Grouped `.zip` Packs:** Drop a `.zip` containing multiple `.csv`/`.txt` files to automatically build a collapsible **Parent Deck → Subdecks** tree (`▸ / ▾`). Tapping a parent deck cleanly expands/collapses its subdecks (mixed study remains available in `⋮`).
   * **Anki `.apkg`:** Direct client-side import on **both Android & Web/iOS PWA** (extracts notes, Cloze cards, and embedded images offline).
@@ -61,13 +61,13 @@ Push a version tag (e.g. `git tag v0.7.0 && git push origin v0.7.0`) to run test
 * **Bản Web / iOS PWA:** [https://hailmit.github.io/flipme/](https://hailmit.github.io/flipme/) *(trên iPhone mở bằng Safari → Chia sẻ → Thêm vào MH chính)*
 * **Lịch sử phiên bản:** [CHANGELOG.md](CHANGELOG.md)
 
-### Tính năng nổi bật (`v0.7.0`)
+### Tính năng nổi bật (`v0.7.1`)
 * **Thuật toán FSRS-5:** Tính lịch ôn khoa học trên cả Android & PWA, hiển thị khoảng cách ôn dự kiến ngay trên 4 nút (`Lại / Khó / Tốt / Dễ`).
-* **Trắc nghiệm nhanh (Quick Quiz A/B/C/D):** Mở từ menu `⋮` của bất kỳ bộ thẻ nào — tự trộn tối đa 20 thẻ kèm 3 đáp án nhiễu, báo Đúng/Sai tức thì (Xanh/Đỏ) và tổng kết điểm mà không ảnh hưởng lịch ôn FSRS-5.
+* **Smart Quiz có trọng số (A/B/C/D):** Mở từ menu `⋮` của bất kỳ bộ thẻ nào — tự ưu tiên bốc thẻ **hay sai / mới / đang học** và giảm tần suất thẻ đã thuộc vững (`≥ 21 ngày`), báo Đúng/Sai tức thì và có nút **Ôn lại các câu vừa sai** ngay cuối phiên mà không ảnh hưởng lịch ôn FSRS-5.
 * **Phát âm tự động (Text-to-Speech / TTS):** Nút loa `🔊` ngay trên thanh tiêu đề màn hình Học thẻ & Trắc nghiệm — chạy offline, tự nhận diện ngôn ngữ **Tiếng Anh / Tiếng Việt / Tiếng Nhật** và ưu tiên giọng đọc tự nhiên nhất trên thiết bị.
 * **Thanh trượt Mục tiêu mỗi ngày (Daily Goal Slider):** Tự chọn mục tiêu học `5 → 100` thẻ/ngày (bước nhảy `5`, chọn nhanh `10 / 20 / 30 / 50`) kèm thanh tiến độ mượt trên màn hình chính.
 * **Lật thẻ 3D & Phím tắt PC:** Hiệu ứng lật 3D mượt mà khi chạm thẻ, thanh tiến độ phiên học, Hoàn tác (Undo), Gắn cờ màu (Flag), Tạm ẩn (Bury) và Tạm ngưng (Suspend). Trên máy tính hỗ trợ `Space` (lật), `1–4` (chấm điểm), `Ctrl+Z` (hoàn tác).
-* **3 loại thẻ & Hỗ trợ ảnh:** *Basic*, *Basic (2 chiều)*, và *Cloze (Điền khuyết)* có nút **`[...] Đục lỗ`** 1 chạm (`{{c1::đáp án}}` hoặc `{{c1::đáp án::gợi ý}}`), hỗ trợ ảnh offline (WebP) và URL ảnh.
+* **3 loại thẻ & Hỗ trợ ảnh:** *Basic*, *Basic (2 chiều)*, và *Cloze (Điền khuyết)* có nút **`[...] Đục lỗ`** 1 chạm (`{{c1::đáp án}}` hoặc `{{c1::đáp án::gợi ý}}`), hỗ trợ chọn ảnh từ máy (tự nén WebP/JPEG) trên **cả Android lẫn Web/iOS PWA**.
 * **Phân nhóm bộ thẻ & Nhập/Xuất linh hoạt:**
   * **Gói `.zip` phân nhóm:** Bỏ file `.zip` chứa nhiều file `.csv`/`.txt` vào máy hoặc GitHub để tự tạo cây **Bộ thẻ Cha → Bộ thẻ Con** (`▸ / ▾`). Nhấn vào bộ thẻ cha để đóng/mở danh sách con trực quan (vẫn có *"Học trộn tất cả nhóm con"* trong `⋮`).
   * **Anki `.apkg`:** Đọc trực tiếp trên **cả Android lẫn Web/iOS PWA** (tự giải nén thẻ, Cloze và ảnh media offline).

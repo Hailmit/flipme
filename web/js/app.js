@@ -51,6 +51,7 @@ const state = {
   quizDeckId: null,
   quizDeckName: '',
   quizQuestions: [],
+  quizWrongQuestions: [],
   quizIndex: 0,
   quizSelected: null,
   quizCorrect: 0,
@@ -179,11 +180,14 @@ function extractCardQA(card, note) {
 
 function startQuiz(deckId) {
   stopSpeech();
+  const now = Date.now();
   const deck = state.decks.find(d => d.id === deckId);
   const ids = collectSubtreeDeckIds(deckId);
   const noteMap = new Map(state.notes.map(n => [n.id, n]));
-  const deckCards = state.cards.filter(c => ids.has(c.deckId) && noteMap.has(c.noteId));
-  const qaPool = deckCards.map(c => extractCardQA(c, noteMap.get(c.noteId))).filter(q => q.prompt && q.answer);
+  const deckCards = state.cards.filter(c => ids.has(c.deckId) && c.queue !== CardQueue.SUSPENDED && noteMap.has(c.noteId));
+  const qaPool = deckCards
+    .map(c => ({ card: c, ...extractCardQA(c, noteMap.get(c.noteId)) }))
+    .filter(q => q.prompt && q.answer);
 
   if (qaPool.length < 2) {
     showToast('Cần ít nhất 2 thẻ có đáp án để làm Trắc nghiệm nhanh');
@@ -198,7 +202,24 @@ function startQuiz(deckId) {
       .filter(Boolean)
   ));
 
-  const picked = shuffleArray(qaPool).slice(0, 20);
+  // Smart weighted sampling without replacement (Efraimidis-Spirakis):
+  // Prioritize lapsed/struggling, learning/due, and new cards; strongly reduce mature cards (>= 21d).
+  const picked = qaPool
+    .map(q => {
+      const c = q.card;
+      let weight = 2.0;
+      if (c.state === CardState.RELEARNING || (c.lapses || 0) > 0) weight = 6.0 + Math.min(c.lapses || 0, 4);
+      else if (c.state === CardState.LEARNING) weight = 4.8;
+      else if (c.state === CardState.REVIEW && c.dueAt <= now) weight = 4.5;
+      else if (c.state === CardState.NEW) weight = 3.5;
+      else if ((c.scheduledDays || 0) >= 21) weight = 0.6;
+      const u = Math.max(0.0001, Math.random());
+      return { q, key: Math.pow(u, 1 / weight) };
+    })
+    .sort((a, b) => b.key - a.key)
+    .slice(0, 20)
+    .map(x => x.q);
+
   const questions = picked.map(q => {
     const distractors = [];
     for (const cand of shuffleArray(sameDeckAnswers)) {
@@ -224,12 +245,94 @@ function startQuiz(deckId) {
   state.quizDeckId = deckId;
   state.quizDeckName = deck?.name || 'Trắc nghiệm';
   state.quizQuestions = questions;
+  state.quizWrongQuestions = [];
   state.quizIndex = 0;
   state.quizSelected = null;
   state.quizCorrect = 0;
   state.quizFinished = false;
   state.overlay = 'quiz';
   render();
+}
+
+function retryWrongQuiz() {
+  stopSpeech();
+  const missed = state.quizWrongQuestions;
+  if (!missed.length) {
+    startQuiz(state.quizDeckId);
+    return;
+  }
+  const reshuffled = shuffleArray(missed).map(q => {
+    const opts = shuffleArray(q.options);
+    return { ...q, options: opts, correctIndex: opts.indexOf(q.answer) };
+  });
+  state.quizQuestions = reshuffled;
+  state.quizWrongQuestions = [];
+  state.quizIndex = 0;
+  state.quizSelected = null;
+  state.quizCorrect = 0;
+  state.quizFinished = false;
+  render();
+}
+
+function compressImageFile(file, maxDim = 900) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không đọc được ảnh'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('File ảnh không hợp lệ'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const webp = canvas.toDataURL('image/webp', 0.78);
+        resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function csvEscapeCell(val) {
+  const s = String(val ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function exportDeckCsv(deckId) {
+  const deck = state.decks.find(d => d.id === deckId);
+  if (!deck) return;
+  const ids = collectSubtreeDeckIds(deckId);
+  const deckMap = new Map(state.decks.map(d => [d.id, d]));
+  const noteMap = new Map(state.notes.map(n => [n.id, n]));
+  const seenNotes = new Set();
+  const lines = ['Front,Back,Tags,Deck'];
+
+  for (const c of state.cards) {
+    if (!ids.has(c.deckId) || seenNotes.has(c.noteId)) continue;
+    const n = noteMap.get(c.noteId);
+    if (!n) continue;
+    seenNotes.add(c.noteId);
+    const dName = deckMap.get(c.deckId)?.fullName || deckMap.get(c.deckId)?.name || deck.name;
+    lines.push([
+      csvEscapeCell(n.front),
+      csvEscapeCell(n.back),
+      csvEscapeCell((n.tags || []).join(' ')),
+      csvEscapeCell(dName)
+    ].join(','));
+  }
+
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const safeName = (deck.name || 'flipme').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  a.download = `${safeName}.csv`;
+  a.click();
+  showToast(`Đã xuất ${seenNotes.size} thẻ ra ${safeName}.csv!`);
 }
 
 function applyTheme() {
@@ -966,6 +1069,10 @@ function buildSheetHtml() {
               <span class="list-row-ico">${Icons.fileOpen(20)}</span>
               <div class="list-row-body"><div class="list-row-title">Nhập từ file CSV / TXT</div></div>
             </div>
+            <div class="list-row" id="dmExportCsv">
+              <span class="list-row-ico">${Icons.download(20)}</span>
+              <div class="list-row-body"><div class="list-row-title">Xuất file CSV</div></div>
+            </div>
             <div class="list-row" id="dmDeleteDeck">
               <span class="list-row-ico" style="color:var(--red);">${Icons.delete(20)}</span>
               <div class="list-row-body"><div class="list-row-title" style="color:var(--red);">Xóa bộ thẻ</div></div>
@@ -1151,16 +1258,20 @@ function renderQuiz() {
           <div style="color:${pct >= 70 ? 'var(--green)' : 'var(--orange)'};">${Icons.checkCircle(64)}</div>
           <h2 style="margin:14px 0 6px;">Kết quả Trắc nghiệm</h2>
           <div style="font-size:34px;font-weight:800;color:var(--primary);margin:6px 0;">${state.quizCorrect} / ${total} (${pct}%)</div>
-          <p style="color:var(--muted);margin:0 0 24px;font-size:14px;">Chế độ Trắc nghiệm nhanh không ảnh hưởng lịch ôn FSRS-5.</p>
-          <div style="display:flex;gap:10px;width:100%;max-width:320px;">
-            <button class="btn outline" style="flex:1;" id="btnQuizBack">Quay về</button>
-            <button class="btn" style="flex:1;" id="btnQuizRetry">Làm lại</button>
+          <p style="color:var(--muted);margin:0 0 24px;font-size:14px;">Smart Quiz ưu tiên thẻ hay quên / mới học và giảm tần suất thẻ đã thuộc vững.</p>
+          <div style="display:flex;flex-direction:column;gap:10px;width:100%;max-width:320px;">
+            ${state.quizWrongQuestions.length ? `<button class="btn full" style="height:48px;font-size:15px;" id="btnQuizRetryWrong">Ôn lại ${state.quizWrongQuestions.length} câu vừa sai</button>` : ''}
+            <div style="display:flex;gap:10px;width:100%;">
+              <button class="btn outline" style="flex:1;" id="btnQuizBack">Quay về</button>
+              <button class="btn ${state.quizWrongQuestions.length ? 'outline' : ''}" style="flex:1;" id="btnQuizRetry">${state.quizWrongQuestions.length ? 'Làm đề mới' : 'Làm lại'}</button>
+            </div>
           </div>
         </div>
       </div>`;
     document.getElementById('btnBack').onclick = () => { stopSpeech(); state.overlay = null; render(); };
     document.getElementById('btnQuizBack').onclick = () => { stopSpeech(); state.overlay = null; render(); };
     document.getElementById('btnQuizRetry').onclick = () => startQuiz(state.quizDeckId);
+    document.getElementById('btnQuizRetryWrong')?.addEventListener('click', retryWrongQuiz);
     return;
   }
 
@@ -1218,6 +1329,7 @@ function renderQuiz() {
       const idx = Number(btn.dataset.quizOpt);
       state.quizSelected = idx;
       if (idx === q.correctIndex) state.quizCorrect++;
+      else state.quizWrongQuestions.push(q);
       render();
     };
   });
@@ -1265,9 +1377,21 @@ function renderEditor() {
           <button class="btn tonal ${noteType === 'cloze' ? '' : 'hidden'}" id="btnClozeWrap" style="padding:6px 12px;font-size:12px;">[...] Đục lỗ</button>
         </div>
         <textarea id="edFront" class="textarea" placeholder="Nhập câu hỏi hoặc câu Cloze...">${escapeHtml(existing?.front || '')}</textarea>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+          <button class="btn outline" id="btnPickFrontImg" style="padding:7px 12px;font-size:12px;">${Icons.image(16)} Ảnh mặt trước</button>
+          <button class="btn outline ${existing?.frontImage ? '' : 'hidden'}" id="btnClearFrontImg" style="padding:7px 12px;font-size:12px;color:var(--red);">Xóa ảnh</button>
+          <input type="file" id="edFrontImgInput" accept="image/*" class="hidden" />
+        </div>
+        <img id="edFrontImgPreview" src="${escapeHtml(existing?.frontImage || '')}" class="${existing?.frontImage ? '' : 'hidden'}" style="max-width:100%;max-height:160px;border-radius:12px;margin-top:8px;object-fit:contain;border:1px solid var(--border);" alt="front preview" />
 
         <label class="label">Mặt sau / Ghi chú thêm</label>
         <textarea id="edBack" class="textarea" placeholder="Nhập đáp án hoặc giải thích...">${escapeHtml(existing?.back || '')}</textarea>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+          <button class="btn outline" id="btnPickBackImg" style="padding:7px 12px;font-size:12px;">${Icons.image(16)} Ảnh mặt sau</button>
+          <button class="btn outline ${existing?.backImage ? '' : 'hidden'}" id="btnClearBackImg" style="padding:7px 12px;font-size:12px;color:var(--red);">Xóa ảnh</button>
+          <input type="file" id="edBackImgInput" accept="image/*" class="hidden" />
+        </div>
+        <img id="edBackImgPreview" src="${escapeHtml(existing?.backImage || '')}" class="${existing?.backImage ? '' : 'hidden'}" style="max-width:100%;max-height:160px;border-radius:12px;margin-top:8px;object-fit:contain;border:1px solid var(--border);" alt="back preview" />
 
         <label class="label">Nhãn (Tags, cách nhau bởi dấu phẩy)</label>
         <input id="edTags" class="input" value="${escapeHtml((existing?.tags || []).join(', '))}" placeholder="ielts, vocab" />
@@ -1277,6 +1401,37 @@ function renderEditor() {
   const edType = document.getElementById('edType');
   const edFront = document.getElementById('edFront');
   const btnCloze = document.getElementById('btnClozeWrap');
+  let frontImgData = existing?.frontImage || '';
+  let backImgData = existing?.backImage || '';
+
+  const bindImgPicker = (btnId, clearId, inputId, previewId, onUpdate) => {
+    const inp = document.getElementById(inputId);
+    const prev = document.getElementById(previewId);
+    const clr = document.getElementById(clearId);
+    document.getElementById(btnId).onclick = () => inp.click();
+    clr.onclick = () => {
+      onUpdate('');
+      prev.src = '';
+      prev.classList.add('hidden');
+      clr.classList.add('hidden');
+    };
+    inp.onchange = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const dataUrl = await compressImageFile(f);
+        onUpdate(dataUrl);
+        prev.src = dataUrl;
+        prev.classList.remove('hidden');
+        clr.classList.remove('hidden');
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+  };
+  bindImgPicker('btnPickFrontImg', 'btnClearFrontImg', 'edFrontImgInput', 'edFrontImgPreview', v => { frontImgData = v; });
+  bindImgPicker('btnPickBackImg', 'btnClearBackImg', 'edBackImgInput', 'edBackImgPreview', v => { backImgData = v; });
 
   edType.onchange = () => btnCloze.classList.toggle('hidden', edType.value !== 'cloze');
   btnCloze.onclick = () => {
@@ -1306,6 +1461,8 @@ function renderEditor() {
       noteType: type,
       front,
       back,
+      frontImage: frontImgData,
+      backImage: backImgData,
       tags
     });
     await refreshData();
@@ -1568,6 +1725,12 @@ function bindSheetEvents() {
   });
   document.getElementById('dmImportCsv')?.addEventListener('click', () => {
     state.csvTargetDeckId = state.sheetDeckId; state.sheet = null; render(); csvInput.click();
+  });
+  document.getElementById('dmExportCsv')?.addEventListener('click', () => {
+    const id = state.sheetDeckId;
+    state.sheet = null;
+    render();
+    exportDeckCsv(id);
   });
   document.getElementById('dmDeleteDeck')?.addEventListener('click', async () => {
     await deleteDeck(state.sheetDeckId);

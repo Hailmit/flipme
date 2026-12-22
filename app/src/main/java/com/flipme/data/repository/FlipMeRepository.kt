@@ -344,11 +344,31 @@ class FlipMeRepository @Inject constructor(
     suspend fun getStudyCardsForQuiz(deckId: Long, limit: Int = 20): List<StudyCard> {
         val allDecks = deckDao.getAll()
         val subtreeIds = collectSubtreeIds(deckId, allDecks)
-        val cards = cardDao.getAll()
+        val now = System.currentTimeMillis()
+        val candidates = cardDao.getAll()
             .filter { it.deckId in subtreeIds && it.queue != CardQueue.SUSPENDED.value }
-            .shuffled()
+
+        // Smart weighted sampling without replacement (Efraimidis-Spirakis):
+        // Prioritize lapsed/struggling, learning/due, and new cards; strongly reduce mature cards (>= 21d).
+        val weighted = candidates
+            .map { card ->
+                val weight = when {
+                    card.state == CardState.RELEARNING.value || card.lapses > 0 -> 6.0 + card.lapses.coerceAtMost(4)
+                    card.state == CardState.LEARNING.value -> 4.8
+                    card.state == CardState.REVIEW.value && card.dueAt <= now -> 4.5
+                    card.state == CardState.NEW.value -> 3.5
+                    card.scheduledDays < 21.0 -> 2.0
+                    else -> 0.6
+                }
+                val u = kotlin.random.Random.nextDouble(0.0001, 1.0)
+                val key = Math.pow(u, 1.0 / weight)
+                card to key
+            }
+            .sortedByDescending { it.second }
             .take(limit)
-        return cards.mapNotNull { toStudyCard(it, allDecks) }
+            .map { it.first }
+
+        return weighted.mapNotNull { toStudyCard(it, allDecks) }
     }
 
     suspend fun getAllQuizDistractors(excludeAnswer: String, deckId: Long, count: Int = 3): List<String> {

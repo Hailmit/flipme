@@ -2,6 +2,12 @@
 
 Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
 
+## [0.7.1] - 2026-12-22
+### Added
+- **Smart Quiz có trọng số (Android & Web/iOS PWA):** Chế độ Trắc nghiệm nhanh nay tự ưu tiên bốc thẻ **hay sai (`lapses > 0`) / đang học / đến hạn / thẻ mới** và **giảm mạnh tần suất các thẻ đã thuộc vững (`≥ 21 ngày`)**.
+- **Ôn lại các câu vừa sai ngay sau Quiz (Android & Web/iOS PWA):** Màn hình tổng kết Quiz tự hiện nút **`Ôn lại X câu vừa sai`** để làm lại ngay đúng các câu vừa trả lời sai với thứ tự đáp án được trộn mới.
+- **Đồng bộ 100% tính năng cho Web/iOS PWA (`v14`):** Thêm **chọn ảnh từ máy** (tự nén WebP/JPEG) trong màn hình Thêm/Sửa thẻ cho cả mặt trước & mặt sau, và thêm nút **Xuất file CSV** (`UTF-8 BOM`) trong menu `⋮` của từng bộ thẻ.
+
 ## [0.7.0] - 2026-12-22
 ### Added
 - **Phát âm tự động (Text-to-Speech / TTS):** Thêm nút loa `🔊` ngay trên thanh tiêu đề màn hình Học thẻ & Trắc nghiệm (cả Android & Web/iOS PWA), hoạt động 100% offline và tự nhận diện ngôn ngữ **Tiếng Nhật (JA) / Tiếng Việt (VI) / Tiếng Anh (EN)**.
