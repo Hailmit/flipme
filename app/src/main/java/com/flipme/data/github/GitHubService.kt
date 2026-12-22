@@ -31,6 +31,15 @@ data class RemoteDeckItem(
 )
 
 @Serializable
+data class GitHubContentItem(
+    val name: String,
+    val path: String,
+    val type: String = "file",
+    val size: Long = 0L,
+    @SerialName("download_url") val downloadUrl: String? = null
+)
+
+@Serializable
 data class GitHubReleaseResponse(
     @SerialName("tag_name") val tagName: String,
     val name: String = "",
@@ -70,9 +79,65 @@ class GitHubService @Inject constructor(
     ): List<RemoteDeckItem> = withContext(Dispatchers.IO) {
         val cleanRepo = repo.trim().removePrefix("https://github.com/").removeSuffix("/")
         require(cleanRepo.contains("/")) { "Định dạng repo phải là username/ten-repo" }
-        val url = "https://raw.githubusercontent.com/$cleanRepo/$branch/decks/catalog.json"
-        val rawText = httpGetText(url, token)
-        json.decodeFromString<RemoteDeckCatalog>(rawText).decks
+
+        // 1. Auto-scan all files inside decks/ via GitHub Contents API (instant, no CDN cache)
+        val contentsUrl = "https://api.github.com/repos/$cleanRepo/contents/decks?ref=$branch"
+        val contentsRaw = httpGetText(contentsUrl, token, accept = "application/vnd.github+json")
+        val files = json.decodeFromString<List<GitHubContentItem>>(contentsRaw)
+            .filter { it.type == "file" }
+
+        // 2. Load optional catalog.json metadata if present
+        val catalogByPath = mutableMapOf<String, RemoteDeckItem>()
+        files.firstOrNull { it.name.equals("catalog.json", ignoreCase = true) }?.downloadUrl?.let { catalogUrl ->
+            runCatching {
+                val catalogText = httpGetText(catalogUrl, token)
+                val catalog = json.decodeFromString<RemoteDeckCatalog>(catalogText)
+                catalog.decks.forEach { item ->
+                    catalogByPath[item.file.trimStart('/')] = item
+                }
+            }
+        }
+
+        // 3. Merge catalog metadata with every .csv / .apkg file found in decks/
+        val deckFiles = files.filter { file ->
+            file.name.endsWith(".csv", ignoreCase = true) || file.name.endsWith(".apkg", ignoreCase = true)
+        }
+
+        deckFiles.map { file ->
+            val ext = file.name.substringAfterLast('.', "").lowercase()
+            val meta = catalogByPath[file.path.trimStart('/')]
+            val directUrl = file.downloadUrl ?: file.path
+
+            if (meta != null) {
+                meta.copy(
+                    file = directUrl,
+                    format = meta.format.ifBlank { ext }
+                )
+            } else {
+                val prettyName = file.name
+                    .substringBeforeLast('.')
+                    .replace('_', ' ')
+                    .replace('-', ' ')
+                    .trim()
+                    .replaceFirstChar { it.uppercase() }
+                val sizeLabel = formatFileSize(file.size)
+                RemoteDeckItem(
+                    id = file.path,
+                    name = prettyName.ifBlank { file.name },
+                    description = "Tự động quét từ GitHub • $sizeLabel",
+                    file = directUrl,
+                    format = ext,
+                    cardCount = 0,
+                    tags = listOf(ext)
+                )
+            }
+        }
+    }
+
+    private fun formatFileSize(bytes: Long): String = when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+        else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
     suspend fun downloadDeckText(
