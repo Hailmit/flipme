@@ -46,10 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.flipme.BuildConfig
 import com.flipme.domain.model.AppThemeMode
 import com.flipme.ui.library.GitHubConfigDialog
 
-private const val CURRENT_VERSION = "0.5.0"
+private val CURRENT_VERSION: String get() = BuildConfig.VERSION_NAME
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
