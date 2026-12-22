@@ -1,86 +1,90 @@
-# FlipMe — Android Flashcard SRS (FSRS-5)
+# FlipMe — Flashcard SRS (Android & Web/iOS PWA)
 
-> **[English](#english)** | **[Tiếng Việt](#tiếng-việt)**
+> **[English](#english)** | **[Tiếng Việt](#tiếng-việt)** | **[Changelog](CHANGELOG.md)** | **[Web / iOS PWA](https://hailmit.github.io/flipme/)**
 
-A lightweight, offline-first Android flashcard app built with **Kotlin + Jetpack Compose + Material 3**, powered by the **FSRS-5** spaced repetition algorithm, **3D card flip animations**, **Cloze Deletion**, **Anki `.apkg` / CSV / TXT import**, **GitHub Offline Deck Library**, and **In-App Updates via GitHub Releases**.
+A lightweight, offline-first flashcard app for **Android** (Kotlin + Jetpack Compose + Material 3) and **iOS / Web / Desktop** (zero-build PWA on GitHub Pages), powered by **FSRS-5**, **3D card flip animations**, **Cloze Deletion**, **Anki `.apkg` & grouped `.zip` / `.csv` / `.txt` import**, **Forest-style Statistics**, **GitHub Offline Deck Library**, and **In-App Updates via GitHub Releases**.
 
 ---
 
 ## English
 
-### Key Features (`v0.6.1`)
-* **FSRS-5 Spaced Repetition:** Pure-Kotlin FSRS-5 scheduler with live interval previews (`Again / Hard / Good / Easy`), intraday learning steps, configurable daily caps, and desired retention.
-* **3D Flip Animation:** Smooth 3D card flip (`rotationY` with perspective) — tap anywhere on the card to flip back and forth, with session progress bar, Undo, Flags, Bury, and Suspend.
+### Key Features (`v0.6.8`)
+* **FSRS-5 Spaced Repetition:** Pure-Kotlin (Android) and Pure-JS (PWA) FSRS-5 scheduler with live interval previews (`Again / Hard / Good / Easy`), intraday learning steps, configurable daily caps, and desired retention.
+* **Daily Goal Slider:** Set an achievable daily target (`5–100` cards/day in steps of 5, with quick `10 / 20 / 30 / 50` presets) and track daily completion with a live progress banner.
+* **3D Flip Animation & Desktop Shortcuts:** Smooth 3D card flip (`rotationY` with perspective) — tap anywhere on the card to flip back and forth, with session progress bar, Undo, Flags, Bury, and Suspend. On Desktop Web, press `Space` to flip, `1–4` to rate, and `Ctrl+Z` to undo.
 * **3 Note Types + Image Support:**
   * *Basic* & *Basic (Reversed)*
   * *Cloze Deletion* (`{{c1::answer}}` and `{{c1::answer::hint}}`) with one-tap `[...]` Cloze button in the editor.
-  * Attach local images (auto-compressed to offline WebP) or online image URLs.
-* **Flexible Data Import & Export:**
-  * Import **Anki `.apkg`** decks (including embedded images and Cloze notes).
-  * Import **`.csv` / `.tsv` / `.txt`** (auto-detects `,`, `;`, or Tab; handles UTF-8 BOM, Anki `#separator:` headers, and 1-column Cloze lines).
-  * Export decks to `.csv` and full offline backup to `.json`.
-* **GitHub Offline Deck Library & In-App Updater:**
-  * Connect any public or private GitHub repo (`owner/repo`) to auto-scan `decks/` (`.csv`, `.tsv`, `.txt`, `.apkg`) and download selected decks for 100% offline study.
-  * Check and install new APK releases directly inside **Settings → Check for updates**.
-* **Smart Daily Study Reminder:** Configurable daily reminder with Material 3 `TimePicker` that only notifies you if you still have cards due today.
+  * Attach local images on Android (auto-compressed to offline WebP) or online image URLs.
+* **Grouped Decks & Flexible Import/Export:**
+  * **Grouped `.zip` Packs:** Drop a `.zip` containing multiple `.csv`/`.txt` files to automatically build a collapsible **Parent Deck → Subdecks** tree (`▸ / ▾`).
+  * **Anki `.apkg`:** Direct client-side import on **both Android & Web/iOS PWA** (extracts notes, Cloze cards, and embedded images offline).
+  * **`.csv` / `.tsv` / `.txt`:** Auto-detects `,`, `;`, or Tab; supports UTF-8 BOM, Anki `#separator:` directives, optional `Deck` (`Parent::Child`) column, and 1-column Cloze lines.
+  * Export decks to `.csv` and full progress backup/restore via `.json`.
+* **GitHub Offline Deck Library (Auto-Categorized):**
+  * Pre-configured for `Hailmit/flipme` (editable for any public/private repo).
+  * Recursively scans `decks/**` (`.csv`, `.tsv`, `.txt`, `.apkg`, `.zip`) and **automatically creates Category Filter Chips** from subfolders (e.g. `decks/Ngoai-ngu/`, `decks/Vo-thuat/`, `decks/Y-khoa/`) with search and persistent **`✓ Downloaded`** badges.
+* **Forest-Style Statistics (`7d | 1m | 1y`):**
+  * Switch between **7 days**, **1 month** (with 30-day **Heatmap**), and **12 months**.
+  * Tracks total reviews, focus time, **Streak**, **Retention %**, **Topic/Deck Distribution**, and card maturity breakdown.
+* **Topic-Grouped Card Browser:** Filter by deck/topic or status (`New / Learning / Due / Suspended`) with grouped topic headers.
+* **Smart Daily Study Reminder (Android):** Configurable daily reminder with Material 3 `TimePicker` that only notifies you when you still have cards due today.
+* **In-App Updates (Android) & Auto-Updating PWA (iOS/Web):** Check and install signed APK releases directly from **Settings → Check for updates**.
 * **Built-in Guide & AI Prompts:** One-tap copyable NotebookLM prompts for turning PDFs into Basic/Cloze flashcards.
-* **Material 3 Theming:** System, Light, Dark, and pure AMOLED Black modes.
+* **Material 3 Theming & Adaptive Brand Logo:** System, Light, Dark, and pure AMOLED Black modes with theme-adaptive FlipMe logo across all tabs.
 
-### Project Tech Stack
-* **Language & UI:** Kotlin 2.1, Jetpack Compose, Material 3
-* **Architecture:** Clean Architecture + MVVM (`StateFlow`)
-* **Database & Preferences:** Room (SQLite, offline-first) + Jetpack DataStore
-* **DI & Image Loading:** Hilt + Coil Compose
-* **CI/CD:** GitHub Actions (`.github/workflows/release-apk.yml`)
+### Tech Stack
+* **Android:** Kotlin 2.1, Jetpack Compose, Material 3, Room (SQLite), Hilt, Coil, DataStore
+* **Web / iOS PWA:** Zero-build ES Modules, CSS3 Material 3 + 3D Flip, IndexedDB (`navigator.storage.persist()`), Service Worker, lazy-loaded `JSZip` + `sql.js` (WASM) for `.apkg`/`.zip`
+* **CI/CD:** GitHub Actions — automated APK Releases (`.github/workflows/release-apk.yml`) & GitHub Pages PWA deploy (`.github/workflows/deploy-web.yml`)
 
-### Build & Run Locally
-1. Open the project in **Android Studio** (JDK 17, Android SDK 35) or build via CLI:
-   ```bash
-   ./gradlew testDebugUnitTest assembleDebug
-   ```
-2. The generated APK is located at `app/build/outputs/apk/debug/app-debug.apk`.
+### Build & Run Locally (Android)
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Automated GitHub Releases (Signed APK)
-To enable consistent APK signing for seamless in-app updates, add these 4 **GitHub Repository Secrets** (`Settings → Secrets and variables → Actions`):
-* `KEYSTORE_BASE64` — Base64-encoded `.jks` keystore file
-* `KEYSTORE_PASSWORD` — Keystore password
-* `KEY_ALIAS` — Signing key alias
-* `KEY_PASSWORD` — Key password
+Add these 4 **GitHub Repository Secrets** (`Settings → Secrets and variables → Actions`) for consistent APK signing across updates:
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
-Push a version tag (e.g. `git tag v0.6.1 && git push origin v0.6.1`) to automatically run tests, build the signed APK, and publish a GitHub Release.
+Push a version tag (e.g. `git tag v0.6.8 && git push origin v0.6.8`) to run tests, build the signed APK, and publish a GitHub Release.
 
 ---
 
 ## Tiếng Việt
 
-**FlipMe** là ứng dụng học Flashcard lặp lại ngắt quãng (SRS) trên Android theo hướng **gọn nhẹ – mượt – offline-first**, xây dựng bằng **Kotlin + Jetpack Compose + Material 3**, tích hợp thuật toán **FSRS-5**.
+**FlipMe** là ứng dụng học Flashcard lặp lại ngắt quãng (SRS) cho **Android** (Kotlin + Jetpack Compose + Material 3) và **iPhone / iPad / Web / PC** (PWA siêu nhẹ trên GitHub Pages), chạy **offline-first 100%** với thuật toán **FSRS-5**.
 
-### Tính năng nổi bật (`v0.6.1`)
-* **Thuật toán FSRS-5:** Tự động tính lịch ôn tối ưu, hiển thị khoảng cách ôn dự kiến ngay trên 4 nút (`Lại / Khó / Tốt / Dễ`), tùy chỉnh giới hạn thẻ/ngày và tỷ lệ ghi nhớ mục tiêu.
-* **Hiệu ứng lật thẻ 3D (Flip Animation):** Chạm trực tiếp vào thẻ để lật 3D mượt mà, thanh tiến độ phiên học, Hoàn tác (Undo), Gắn cờ màu (Flag), Tạm ẩn (Bury) và Tạm ngưng (Suspend).
-* **3 loại thẻ & Hỗ trợ ảnh:**
-  * *Basic* & *Basic (2 chiều)*
-  * *Cloze (Điền khuyết)* với nút **`[...] Đục lỗ`** 1 chạm khi bôi đen từ khóa (`{{c1::đáp án}}` hoặc `{{c1::đáp án::gợi ý}}`).
-  * Chèn ảnh mặt trước/sau từ thư viện máy (tự nén WebP offline) hoặc qua URL.
-* **Nhập / Xuất dữ liệu đa dạng:**
-  * Nhập bộ thẻ **Anki `.apkg`** (tự giải nén thẻ, Cloze và ảnh media).
-  * Nhập **`.csv` / `.tsv` / `.txt`** (tự nhận diện dấu `,`, `;`, Tab; hỗ trợ UTF-8 BOM, file `.txt` từ Anki và file Cloze 1 cột).
-  * Xuất bộ thẻ ra `.csv` và sao lưu toàn bộ dữ liệu ra `.json`.
-* **Kho bộ thẻ GitHub & Tự cập nhật APK:**
-  * Kết nối repo GitHub (`username/repo`) để tự động quét mọi file `.csv`, `.tsv`, `.txt`, `.apkg` trong thư mục `decks/` và chọn tải về học **offline 100%**.
-  * Kiểm tra và cài đặt bản cập nhật APK mới trực tiếp trong **Cài đặt → Kiểm tra cập nhật**.
-* **Nhắc học hàng ngày thông minh:** Chọn giờ nhắc bằng `TimePicker` và chỉ gửi thông báo khi hôm nay còn thẻ đến hạn.
+* **Bản Web / iOS PWA:** [https://hailmit.github.io/flipme/](https://hailmit.github.io/flipme/) *(trên iPhone mở bằng Safari → Chia sẻ → Thêm vào MH chính)*
+* **Lịch sử phiên bản:** [CHANGELOG.md](CHANGELOG.md)
+
+### Tính năng nổi bật (`v0.6.8`)
+* **Thuật toán FSRS-5:** Tính lịch ôn khoa học trên cả Android & PWA, hiển thị khoảng cách ôn dự kiến ngay trên 4 nút (`Lại / Khó / Tốt / Dễ`).
+* **Thanh trượt Mục tiêu mỗi ngày (Daily Goal Slider):** Tự chọn mục tiêu học `5 → 100` thẻ/ngày (bước nhảy `5`, chọn nhanh `10 / 20 / 30 / 50`) kèm thanh tiến độ mượt trên màn hình chính.
+* **Lật thẻ 3D & Phím tắt PC:** Hiệu ứng lật 3D mượt mà khi chạm thẻ, thanh tiến độ phiên học, Hoàn tác (Undo), Gắn cờ màu (Flag), Tạm ẩn (Bury) và Tạm ngưng (Suspend). Trên máy tính hỗ trợ `Space` (lật), `1–4` (chấm điểm), `Ctrl+Z` (hoàn tác).
+* **3 loại thẻ & Hỗ trợ ảnh:** *Basic*, *Basic (2 chiều)*, và *Cloze (Điền khuyết)* có nút **`[...] Đục lỗ`** 1 chạm (`{{c1::đáp án}}` hoặc `{{c1::đáp án::gợi ý}}`), hỗ trợ ảnh offline (WebP) và URL ảnh.
+* **Phân nhóm bộ thẻ & Nhập/Xuất linh hoạt:**
+  * **Gói `.zip` phân nhóm:** Bỏ file `.zip` chứa nhiều file `.csv`/`.txt` vào máy hoặc GitHub để tự tạo cây **Bộ thẻ Cha → Bộ thẻ Con** có nút thu gọn/mở rộng (`▸ / ▾`).
+  * **Anki `.apkg`:** Đọc trực tiếp trên **cả Android lẫn Web/iOS PWA** (tự giải nén thẻ, Cloze và ảnh media offline).
+  * **`.csv` / `.tsv` / `.txt`:** Tự nhận diện `,`, `;`, Tab; hỗ trợ UTF-8 BOM, cột `Deck` (`Cha::Con`) và file Cloze 1 cột.
+  * Xuất `.csv` và Sao lưu / Khôi phục toàn bộ tiến trình qua `.json`.
+* **Kho bộ thẻ GitHub (Tự phân loại theo thư mục):**
+  * Kết nối sẵn `Hailmit/flipme` (có thể đổi repo Public/Private bất kỳ).
+  * Tự quét đệ quy `decks/**` (`.csv`, `.tsv`, `.txt`, `.apkg`, `.zip`), **tự động tạo Filter Chips theo thư mục con** (VD: `decks/Ngoai-ngu/`, `decks/Vo-thuat/`, `decks/Y-khoa/`), tìm kiếm nhanh và nhớ trạng thái **`✓ Đã tải`**.
+* **Thống kê kiểu Forest (`7 ngày | 1 tháng | 1 năm`):**
+  * Chuyển 3 khung thời gian, **Lịch nhiệt (Heatmap) 30 ngày**, tổng thời gian tập trung, chuỗi **Streak**, **Tỷ lệ nhớ (Retention %)** và **Phân bố theo chủ đề**.
+* **Duyệt thẻ theo chủ đề:** Lọc theo bộ thẻ/chủ đề và trạng thái, gom nhóm trực quan theo từng tiêu đề chủ đề.
+* **Nhắc học hàng ngày thông minh (Android):** Chọn giờ bằng Material 3 `TimePicker`, chỉ gửi thông báo khi hôm nay còn thẻ đến hạn.
+* **Tự cập nhật ứng dụng:** Kiểm tra & cài đè APK ký cố định qua **GitHub Releases** trên Android; tự cập nhật ngầm trên Web/iOS PWA.
 * **Hướng dẫn & Bộ Prompt AI tích hợp sẵn:** Copy 1 chạm các prompt chuẩn cho Google NotebookLM để chuyển sách PDF thành bộ thẻ Basic/Cloze.
-* **4 giao diện Material 3:** Theo hệ thống, Sáng, Tối và Đen tuyệt đối (AMOLED).
+* **4 giao diện Material 3 & Logo FlipMe tự thích ứng màu:** Hệ thống, Sáng, Tối và Đen tuyệt đối (AMOLED).
 
-### Hướng dẫn nạp dữ liệu & đóng góp bộ thẻ
-* Thêm trực tiếp file `.csv`, `.tsv`, `.txt` hoặc `.apkg` vào thư mục [`decks/`](decks/) trên GitHub (có thể khai báo thêm mô tả đẹp trong [`decks/catalog.json`](decks/catalog.json) nếu muốn).
-* Xem file mẫu CSV tại [`sample_cards.csv`](sample_cards.csv).
-* Mở **FlipMe** → bấm biểu tượng **Đám mây tải xuống** → nhập `username/repo` → bấm **Tải về học**.
+### Hướng dẫn nạp bộ thẻ lên Kho GitHub
+Chỉ cần tạo thư mục con theo lĩnh vực bên trong [`decks/`](decks/) (VD: `decks/Ngoai-ngu/`, `decks/Vo-thuat/`, `decks/Y-khoa/`) và thả file `.csv`, `.tsv`, `.txt`, `.apkg` hoặc `.zip` vào — cả Android lẫn iOS PWA sẽ tự động hiển thị danh mục để tải về học offline!
 
-### Hướng dẫn build cục bộ
-1. Mở thư mục dự án bằng **Android Studio** (JDK 17, Android SDK 35) hoặc chạy lệnh:
-   ```bash
-   ./gradlew testDebugUnitTest assembleDebug
-   ```
-2. File APK được xuất tại `app/build/outputs/apk/debug/app-debug.apk`.
+### Build cục bộ (Android)
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+File APK xuất tại `app/build/outputs/apk/debug/app-debug.apk`.
