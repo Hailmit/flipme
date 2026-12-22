@@ -4,6 +4,18 @@ function svg(path, size = 22) {
 }
 
 export const Icons = {
+  brandLogo: (s = 28) => `
+    <svg width="${s}" height="${s}" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path d="M12.2 5.2H24.6C25.3 5.2 25.7 6 25.2 6.5L19 13C18.7 13.4 18.1 13.4 17.8 13L11.6 6.5C11.1 6 11.5 5.2 12.2 5.2Z" fill="var(--primary)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M12.2 26.8H24.6C25.3 26.8 25.7 26 25.2 25.5L19 19C18.7 18.6 18.1 18.6 17.8 19L11.6 25.5C11.1 26 11.5 26.8 12.2 26.8Z" fill="var(--primary)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <line x1="12.5" y1="16" x2="24.3" y2="16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M9.8 8.5C5.6 10.6 4.4 16.5 6.8 20.6C7.6 22 8.7 23 10.1 23.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <path d="M6.2 24.1H10.5V19.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="27.2" y1="13" x2="27.2" y2="14.6" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"/>
+      <line x1="27.2" y1="17.4" x2="27.2" y2="19" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"/>
+      <line x1="28.8" y1="16" x2="30.2" y2="16" stroke="var(--muted)" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+  `,
   decks: (s = 22) => svg('<path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>', s),
   search: (s = 22) => svg('<path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>', s),
   stats: (s = 22) => svg('<path d="M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z"/>', s),

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flipme.domain.model.DailyReviewStat
+import com.flipme.ui.theme.FlipMeBrandIcon
 import com.flipme.ui.theme.FlipMeColors
 
 private enum class StatsRange(val label: String, val periodTitle: String) {
@@ -78,7 +79,17 @@ fun StatsScreen(
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
         topBar = {
-            TopAppBar(title = { Text("Thống kê học tập", fontWeight = FontWeight.Bold) })
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FlipMeBrandIcon(size = 28.dp)
+                        Text("Thống kê học tập", fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
         }
     ) { padding ->
         Column(

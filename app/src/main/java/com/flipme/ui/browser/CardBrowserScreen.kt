@@ -47,6 +47,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flipme.domain.model.BrowserCardItem
 import com.flipme.domain.model.CardQueue
+import com.flipme.ui.theme.FlipMeBrandIcon
 import com.flipme.ui.theme.FlipMeColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +69,17 @@ fun CardBrowserScreen(
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
         topBar = {
-            TopAppBar(title = { Text("Duyệt thẻ (${cards.size})", fontWeight = FontWeight.Bold) })
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FlipMeBrandIcon(size = 28.dp)
+                        Text("Duyệt thẻ (${cards.size})", fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
         }
     ) { padding ->
         Column(

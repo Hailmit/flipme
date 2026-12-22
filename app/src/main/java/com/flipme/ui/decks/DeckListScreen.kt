@@ -71,6 +71,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flipme.domain.model.DeckOptions
 import com.flipme.domain.model.DeckWithCounts
+import com.flipme.ui.theme.FlipMeBrandIcon
 import com.flipme.ui.theme.FlipMeColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -187,10 +188,16 @@ fun DeckListScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "FlipMe",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FlipMeBrandIcon(size = 28.dp)
+                        Text(
+                            text = "FlipMe",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 },
                 actions = {
                     IconButton(onClick = onOpenLibrary) {

@@ -1,0 +1,54 @@
+# Changelog — FlipMe
+
+Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
+
+## [0.6.7] - 2026-12-22
+### Changed
+- **Logo thương hiệu FlipMe mới (tự thích ứng theo Theme):** Thêm biểu tượng FlipMe (2 tam giác đối xứng + mũi tên lật cong) ngay cạnh tên `FlipMe` trên thanh tiêu đề cho cả Android và Web/iOS PWA, tự đổi màu phù hợp với giao diện Sáng / Tối / AMOLED.
+- Đồng bộ biểu tượng mới cho icon ứng dụng Android (`ic_launcher_foreground.xml`) và icon PWA (`web/icon.svg`).
+
+## [0.6.6] - 2026-12-22
+### Added
+- **Import gói phân nhóm `.zip`:** Tự động quét file `.zip` trong thư mục `decks/` trên GitHub và thêm nút nhập `.zip` từ máy (cả Android & Web/iOS PWA); tự giải nén thành cây **Bộ thẻ Cha → Bộ thẻ Con**.
+- **Hỗ trợ cột `Deck` (`Cha::Con`)** trong file `.csv` / `.txt`.
+- **Thu gọn / Mở rộng cây bộ thẻ (`▸ / ▾`)** trên màn hình Bộ thẻ.
+
+## [0.6.5] - 2026-12-22
+### Added
+- **Màn hình Thống kê kiểu Forest** (Android & PWA): chuyển khung thời gian `7 ngày | 1 tháng | 1 năm`, **Lịch nhiệt (Heatmap) 30 ngày**, tổng thời gian tập trung, **Tỷ lệ ghi nhớ (Retention %)** và **Phân bố theo chủ đề**.
+
+## [0.6.4] - 2026-12-22
+### Changed
+- **Tối ưu giao diện Web/PWA trên máy tính:** khung đọc `680px` có viền mảnh, hiệu ứng hover chuột, thanh cuộn mảnh, phím tắt bàn phím khi học (`Space` lật thẻ, `1–4` chấm điểm, `Ctrl+Z` hoàn tác).
+- **Duyệt thẻ phân nhóm theo chủ đề:** thêm bộ lọc chủ đề và gom nhóm thẻ theo từng bộ thẻ (Android & PWA).
+- Cập nhật thông tin footer ứng dụng thành `FlipMe - HaiLM - FSRS`.
+
+## [0.6.3] - 2026-12-22
+### Changed
+- **Web / iOS PWA:** Nâng cấp giao diện & thay toàn bộ emoji bằng **Material Design 3 SVG Icons**, thanh pill active ở Bottom Navigation Bar, lưu trạng thái **`✓ Đã tải`** bền vững cho các bộ thẻ tải từ GitHub.
+- **Android:** Đặt mặc định GitHub Repo là `Hailmit/flipme` và đồng bộ trạng thái **`✓ Đã tải`**.
+
+## [0.6.2] - 2026-12-22
+### Added
+- **Tự động phân loại bộ thẻ trên GitHub theo thư mục con** (`decks/<Lĩnh-vực>/...`) bằng GitHub Trees API, kèm **Filter Chips** theo lĩnh vực và ô tìm kiếm nhanh (Android & PWA).
+
+## [0.6.1] - 2026-12-22
+### Added
+- **Nhắc học hàng ngày thông minh (Android):** Dùng `AlarmManager` + Material 3 `TimePicker`, chỉ gửi thông báo khi hôm nay còn thẻ đến hạn.
+- **Web / iOS PWA:** Khởi tạo phiên bản PWA chạy trên Safari iOS / Chrome / Desktop (IndexedDB + Persistent Storage + Service Worker offline + đọc `.apkg` trực tiếp bằng `JSZip` & `sql.js`).
+
+## [0.6.0] - 2026-12-22
+### Changed
+- Tinh gọn toàn bộ UI/UX: thêm thẻ *"Cần học hôm nay + Học ngay"*, Bottom Sheet cho nút `+`, thanh tiến độ phiên học `3dp`, nút chấm điểm tonal dịu mắt, Segmented Button chọn Theme trong Cài đặt.
+
+## [0.5.0 – 0.5.2] - 2026-12-22
+### Added
+- **Kho bộ thẻ GitHub** (tự quét `.csv`, `.tsv`, `.txt`, `.apkg`) và **Tự kiểm tra / Cập nhật APK qua GitHub Releases** (kèm cấu hình ký số cố định Release Signing & GitHub Actions).
+- Fix lỗi khoảng trống thừa ở thanh tiêu đề (`WindowInsets`) trên cả 4 tab.
+- Hỗ trợ file `.txt` Anki Tab-separated và file Cloze 1 cột.
+
+## [0.1.0 – 0.4.0] - 2026-12-22
+### Added
+- Khởi tạo ứng dụng Android **FlipMe** (`com.flipme`) bằng Kotlin + Jetpack Compose + Material 3 + Room + Hilt.
+- Thuật toán **FSRS-5** thuần Kotlin kèm bộ Unit Test.
+- **3D Flip Animation**, **Cloze Deletion** (nút `[...] Đục lỗ`), chèn ảnh mặt trước/sau, **Import Anki `.apkg`**, **Import/Export CSV**, **Backup JSON**, và màn hình **Hướng dẫn & Prompt AI** tích hợp sẵn.

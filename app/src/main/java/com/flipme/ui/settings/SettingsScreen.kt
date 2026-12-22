@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flipme.BuildConfig
 import com.flipme.domain.model.AppThemeMode
 import com.flipme.ui.library.GitHubConfigDialog
+import com.flipme.ui.theme.FlipMeBrandIcon
 
 private val CURRENT_VERSION: String get() = BuildConfig.VERSION_NAME
 
@@ -136,7 +137,17 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(title = { Text("Cài đặt", fontWeight = FontWeight.Bold) })
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FlipMeBrandIcon(size = 28.dp)
+                        Text("Cài đặt", fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
         }
     ) { padding ->
         Column(

@@ -310,7 +310,10 @@ function render() {
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
-        <div class="topbar-left"><h1>${title}</h1></div>
+        <div class="topbar-left" style="gap:10px;">
+          ${Icons.brandLogo(28)}
+          <h1>${title}</h1>
+        </div>
         <div class="topbar-actions">${topActions}</div>
       </header>
       <main class="content">${bodyHtml}</main>
