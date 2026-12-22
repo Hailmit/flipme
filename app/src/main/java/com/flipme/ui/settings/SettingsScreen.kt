@@ -260,7 +260,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "FlipMe v$CURRENT_VERSION • FSRS-5 • Offline-first",
+                text = "FlipMe - HaiLM - FSRS",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier

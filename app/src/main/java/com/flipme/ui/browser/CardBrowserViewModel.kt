@@ -35,14 +35,25 @@ class CardBrowserViewModel @Inject constructor(
     private val _filter = MutableStateFlow(BrowserFilter.ALL)
     val filter: StateFlow<BrowserFilter> = _filter.asStateFlow()
 
+    private val _selectedDeckName = MutableStateFlow<String?>(null)
+    val selectedDeckName: StateFlow<String?> = _selectedDeckName.asStateFlow()
+
+    val deckNames: StateFlow<List<String>> = repository.observeDecks()
+        .let { flow ->
+            combine(flow, _query) { decks, _ -> decks.map { it.fullName }.distinct().sorted() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val cards: StateFlow<List<BrowserCardItem>> = combine(
         repository.observeBrowserCards(),
         _query,
-        _filter
-    ) { allCards, q, filter ->
+        _filter,
+        _selectedDeckName
+    ) { allCards, q, filter, deckFilter ->
         val now = System.currentTimeMillis()
         val trimmed = q.trim().lowercase()
         allCards.filter { item ->
+            val matchesDeck = deckFilter == null || item.deckName == deckFilter
             val matchesQuery = trimmed.isEmpty() ||
                 item.front.lowercase().contains(trimmed) ||
                 item.back.lowercase().contains(trimmed) ||
@@ -56,7 +67,7 @@ class CardBrowserViewModel @Inject constructor(
                 BrowserFilter.DUE -> item.state == CardState.REVIEW && item.dueAt <= now && item.queue == CardQueue.NORMAL
                 BrowserFilter.SUSPENDED -> item.queue == CardQueue.SUSPENDED
             }
-            matchesQuery && matchesFilter
+            matchesDeck && matchesQuery && matchesFilter
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -66,6 +77,10 @@ class CardBrowserViewModel @Inject constructor(
 
     fun selectFilter(filter: BrowserFilter) {
         _filter.value = filter
+    }
+
+    fun selectDeck(deckName: String?) {
+        _selectedDeckName.value = deckName
     }
 
     fun toggleSuspend(item: BrowserCardItem) {

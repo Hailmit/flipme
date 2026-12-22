@@ -34,6 +34,7 @@ const state = {
   editDeckId: null,
   browseQuery: '',
   browseFilter: 'all',
+  browseDeckId: 'all',
   remoteDecks: [],
   libraryCategory: 'Tất cả',
   libraryQuery: '',
@@ -330,6 +331,7 @@ function getFilteredBrowserCards() {
     deck: deckMap.get(c.deckId)
   })).filter(x => {
     if (!x.note || !x.deck) return false;
+    if (state.browseDeckId !== 'all' && String(x.deck.id) !== String(state.browseDeckId)) return false;
     const matchQ = !q || x.note.front.toLowerCase().includes(q) || x.note.back.toLowerCase().includes(q) || x.deck.name.toLowerCase().includes(q);
     if (!matchQ) return false;
     if (state.browseFilter === 'new') return x.card.state === CardState.NEW && x.card.queue === CardQueue.NORMAL;
@@ -345,25 +347,46 @@ function buildBrowseHtml() {
     ['all', 'Tất cả'], ['new', 'Mới'], ['learning', 'Đang học'], ['due', 'Đến hạn'], ['suspended', 'Tạm ngưng']
   ];
   const list = getFilteredBrowserCards();
-  return `
-    <div class="search-wrap">
-      <span class="search-ico">${Icons.search(18)}</span>
-      <input id="browseSearch" class="input" placeholder="Tìm từ vựng, nghĩa hoặc bộ thẻ..." value="${escapeHtml(state.browseQuery)}" />
+
+  // Group cards by deck/topic
+  const grouped = new Map();
+  for (const item of list.slice(0, 300)) {
+    const key = item.deck.name;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(item);
+  }
+
+  const groupedHtml = Array.from(grouped.entries()).map(([topicName, items]) => `
+    <div class="topic-header">
+      <span class="topic-title">${escapeHtml(topicName)}</span>
+      <span class="topic-count">${items.length} thẻ</span>
     </div>
-    <div class="chips">
-      ${filters.map(([k, l]) => `<button class="chip ${state.browseFilter === k ? 'active' : ''}" data-filter="${k}">${l}</button>`).join('')}
-    </div>
-    ${list.length ? list.slice(0, 200).map(({ card, note, deck }) => `
+    ${items.map(({ card, note, deck }) => `
       <div class="card" style="display:flex;align-items:center;gap:8px;${card.queue === CardQueue.SUSPENDED ? 'opacity:0.55;' : ''}">
         <div style="flex:1;min-width:0;cursor:pointer;" data-edit-note="${note.id}" data-edit-deck="${deck.id}">
           <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(note.front)}</div>
           <div class="deck-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(note.back || '(Cloze)')}</div>
-          <div style="font-size:11px;color:var(--primary);margin-top:4px;">${escapeHtml(deck.name)}${card.queue === CardQueue.SUSPENDED ? ' • Đang tạm ngưng' : ''}</div>
+          ${card.queue === CardQueue.SUSPENDED ? `<div style="font-size:11px;color:var(--orange);margin-top:3px;">Đang tạm ngưng</div>` : ''}
         </div>
         <button class="icon-btn muted" data-toggle-suspend="${card.id}" title="Tạm ngưng">${card.queue === CardQueue.SUSPENDED ? Icons.play(18) : Icons.pause(18)}</button>
         <button class="icon-btn muted" data-del-note="${note.id}" title="Xóa">${Icons.delete(18)}</button>
       </div>
-    `).join('') : `<div style="text-align:center;color:var(--muted);margin-top:40px;">Không tìm thấy thẻ nào.</div>`}
+    `).join('')}
+  `).join('');
+
+  return `
+    <div class="search-wrap">
+      <span class="search-ico">${Icons.search(18)}</span>
+      <input id="browseSearch" class="input" placeholder="Tìm từ vựng, nghĩa hoặc chủ đề..." value="${escapeHtml(state.browseQuery)}" />
+    </div>
+    <div class="chips" style="padding-bottom:4px;">
+      <button class="chip ${state.browseDeckId === 'all' ? 'active' : ''}" data-browse-deck="all">Tất cả chủ đề</button>
+      ${state.decks.map(d => `<button class="chip ${String(state.browseDeckId) === String(d.id) ? 'active' : ''}" data-browse-deck="${d.id}">${escapeHtml(d.name)}</button>`).join('')}
+    </div>
+    <div class="chips">
+      ${filters.map(([k, l]) => `<button class="chip ${state.browseFilter === k ? 'active' : ''}" data-filter="${k}">${l}</button>`).join('')}
+    </div>
+    ${list.length ? groupedHtml : `<div style="text-align:center;color:var(--muted);margin-top:40px;">Không tìm thấy thẻ nào.</div>`}
   `;
 }
 
@@ -499,7 +522,7 @@ function buildSettingsHtml() {
     </div>
 
     <div style="text-align:center;color:var(--muted);font-size:12px;margin-top:20px;opacity:0.75;">
-      FlipMe v0.6.2 PWA • FSRS-5 • Offline-first
+      FlipMe - HaiLM - FSRS
     </div>
   `;
 }
@@ -932,6 +955,9 @@ function bindMainEvents() {
   if (search) {
     search.oninput = (e) => { state.browseQuery = e.target.value; render(); document.getElementById('browseSearch')?.focus(); };
   }
+  document.querySelectorAll('[data-browse-deck]').forEach(btn => {
+    btn.onclick = () => { state.browseDeckId = btn.dataset.browseDeck; render(); };
+  });
   document.querySelectorAll('[data-filter]').forEach(btn => {
     btn.onclick = () => { state.browseFilter = btn.dataset.filter; render(); };
   });
@@ -1075,6 +1101,24 @@ jsonInput.onchange = async (e) => {
     showToast(`Lỗi khôi phục: ${err.message}`);
   }
 };
+
+// Desktop keyboard shortcuts in Reviewer (Space = flip, 1-4 = rate, Ctrl+Z = undo)
+window.addEventListener('keydown', (e) => {
+  if (state.overlay !== 'reviewer' || !state.currentCard) return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    state.isFlipped = !state.isFlipped;
+    state.hasRevealed = true;
+    render();
+  } else if (state.hasRevealed && ['1', '2', '3', '4'].includes(e.key)) {
+    e.preventDefault();
+    submitRating(Number(e.key));
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    handleUndo();
+  }
+});
 
 (async function init() {
   applyTheme();

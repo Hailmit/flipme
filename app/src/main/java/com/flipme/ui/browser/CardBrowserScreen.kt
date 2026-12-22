@@ -57,7 +57,13 @@ fun CardBrowserScreen(
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.filter.collectAsStateWithLifecycle()
+    val selectedDeckName by viewModel.selectedDeckName.collectAsStateWithLifecycle()
+    val deckNames by viewModel.deckNames.collectAsStateWithLifecycle()
     val cards by viewModel.cards.collectAsStateWithLifecycle()
+
+    val groupedCards = remember(cards) {
+        cards.groupBy { it.deckName }.toSortedMap()
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
@@ -80,6 +86,29 @@ fun CardBrowserScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
+
+            if (deckNames.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedDeckName == null,
+                        onClick = { viewModel.selectDeck(null) },
+                        label = { Text("Tất cả chủ đề") }
+                    )
+                    deckNames.forEach { deckName ->
+                        FilterChip(
+                            selected = selectedDeckName == deckName,
+                            onClick = { viewModel.selectDeck(deckName) },
+                            label = { Text(deckName) }
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -113,13 +142,36 @@ fun CardBrowserScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(cards, key = { it.cardId }) { item ->
-                        BrowserCardRow(
-                            item = item,
-                            onEdit = { onEditNote(item.noteId, item.deckId) },
-                            onToggleSuspend = { viewModel.toggleSuspend(item) },
-                            onDelete = { viewModel.deleteNote(item.noteId) }
-                        )
+                    groupedCards.forEach { (topicName, topicCards) ->
+                        item(key = "header_$topicName") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = topicName.uppercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${topicCards.size} thẻ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        items(topicCards, key = { it.cardId }) { item ->
+                            BrowserCardRow(
+                                item = item,
+                                onEdit = { onEditNote(item.noteId, item.deckId) },
+                                onToggleSuspend = { viewModel.toggleSuspend(item) },
+                                onDelete = { viewModel.deleteNote(item.noteId) }
+                            )
+                        }
                     }
                 }
             }

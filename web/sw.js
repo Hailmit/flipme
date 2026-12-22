@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flipme-pwa-v6';
+const CACHE_NAME = 'flipme-pwa-v7';
 const ASSETS = [
   './',
   './index.html',
