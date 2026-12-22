@@ -1,0 +1,4 @@
+Front,Back,Tags
+"Thuật toán {{c1::FSRS}} dự đoán trí nhớ dựa trên 2 chỉ số {{c2::Stability}} và {{c2::Difficulty}}.","FSRS-5 hiện đại tối ưu lịch ôn hơn SM-2 truyền thống.","cloze,srs"
+"{{c1::Active Recall::kỹ thuật gợi nhớ}} buộc não chủ động truy xuất thông tin thay vì chỉ đọc thụ động.","Hiệu quả gấp nhiều lần việc đọc lại hay gạch chân.","cloze,learning"
+"Trong FlipMe, trạng thái {{c1::Suspend}} dùng để tạm ngưng vĩnh viễn các thẻ thừa hoặc đã thuộc nằm lòng.","Có thể mở lại bất cứ lúc nào ở tab Duyệt thẻ.","cloze,flipme"
