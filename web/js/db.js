@@ -74,19 +74,62 @@ export async function getAll(storeName) {
   return tx([storeName], 'readonly', t => reqPromise(t.objectStore(storeName).getAll()));
 }
 
-export async function createDeck(name) {
+export async function createDeck(name, parentId = null, fullNameOverride = null) {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Tên bộ thẻ trống');
   return tx(['decks'], 'readwrite', t =>
-    reqPromise(t.objectStore('decks').add({ name: trimmed, createdAt: Date.now() }))
+    reqPromise(t.objectStore('decks').add({
+      name: trimmed,
+      parentId,
+      fullName: fullNameOverride || trimmed,
+      createdAt: Date.now()
+    }))
   );
 }
 
+export async function ensureDeckPath(fullPath) {
+  const parts = fullPath.split('::').map(p => p.trim()).filter(Boolean);
+  if (!parts.length) return (await getAll('decks'))[0]?.id;
+  const all = await getAll('decks');
+  const byFull = new Map(all.map(d => [d.fullName || d.name, d]));
+
+  let parentId = null;
+  let current = '';
+  let lastId = null;
+
+  for (const part of parts) {
+    current = current ? `${current}::${part}` : part;
+    const existing = byFull.get(current);
+    if (existing) {
+      parentId = existing.id;
+      lastId = existing.id;
+    } else {
+      const id = await createDeck(part, parentId, current);
+      byFull.set(current, { id, name: part, parentId, fullName: current });
+      parentId = id;
+      lastId = id;
+    }
+  }
+  return lastId;
+}
+
 export async function deleteDeck(deckId) {
-  const cards = (await getAll('cards')).filter(c => c.deckId === deckId);
+  const allDecks = await getAll('decks');
+  const idsToDelete = new Set([deckId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const d of allDecks) {
+      if (d.parentId && idsToDelete.has(d.parentId) && !idsToDelete.has(d.id)) {
+        idsToDelete.add(d.id);
+        added = true;
+      }
+    }
+  }
+  const cards = (await getAll('cards')).filter(c => idsToDelete.has(c.deckId));
   const noteIds = new Set(cards.map(c => c.noteId));
   return tx(['decks', 'cards', 'notes'], 'readwrite', async t => {
-    t.objectStore('decks').delete(deckId);
+    for (const did of idsToDelete) t.objectStore('decks').delete(did);
     for (const c of cards) t.objectStore('cards').delete(c.id);
     for (const nid of noteIds) t.objectStore('notes').delete(nid);
   });

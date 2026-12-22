@@ -117,6 +117,24 @@ class DeckListViewModel @Inject constructor(
         }
     }
 
+    fun importZipPack(uri: Uri, rootName: String) {
+        viewModelScope.launch {
+            _isImporting.value = true
+            runCatching {
+                repository.importZipDeckPack(uri = uri, rootDeckName = rootName)
+            }.onSuccess { summary ->
+                _statusMessage.value = if (summary.importedCards > 0) {
+                    "Đã nhập gói '$rootName': ${summary.importedCards} thẻ (${summary.importedSubdecks} nhóm)!"
+                } else {
+                    "Không tìm thấy file .csv/.txt hợp lệ trong file .zip."
+                }
+            }.onFailure { err ->
+                _statusMessage.value = "Lỗi nhập .zip: ${err.message}"
+            }
+            _isImporting.value = false
+        }
+    }
+
     fun clearStatusMessage() {
         _statusMessage.value = null
     }

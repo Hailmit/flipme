@@ -7,7 +7,8 @@ data class CsvCardRow(
     val back: String,
     val tags: List<String> = emptyList(),
     val frontImage: String = "",
-    val backImage: String = ""
+    val backImage: String = "",
+    val deck: String = ""
 )
 
 data class CsvImportResult(
@@ -28,6 +29,10 @@ object CsvParser {
     private val HEADER_FIRST_COL = setOf(
         "front", "question", "term", "word", "text", "cloze",
         "mặt trước", "mat truoc", "câu hỏi", "từ vựng", "nội dung"
+    )
+
+    private val DECK_HEADER_COL = setOf(
+        "deck", "group", "subdeck", "topic", "bộ thẻ", "nhóm", "chủ đề"
     )
 
     fun parse(rawContent: String): List<CsvCardRow> {
@@ -65,27 +70,31 @@ object CsvParser {
         val records = parseRecords(cleanedContent, delimiter)
         if (records.isEmpty()) return emptyList()
 
-        val startIndex = if (isHeaderRow(records.first())) 1 else 0
+        val firstHeader = records.first().firstOrNull()?.trim()?.lowercase().orEmpty()
+        val hasDeckColumn = firstHeader in DECK_HEADER_COL
+        val startIndex = if (hasDeckColumn || firstHeader in HEADER_FIRST_COL) 1 else 0
+        val offset = if (hasDeckColumn) 1 else 0
         val result = mutableListOf<CsvCardRow>()
 
         for (i in startIndex until records.size) {
             val row = records[i]
-            val front = row.getOrNull(0)?.trim().orEmpty()
-            val back = row.getOrNull(1)?.trim().orEmpty()
+            val deck = if (hasDeckColumn) row.getOrNull(0)?.trim().orEmpty() else ""
+            val front = row.getOrNull(offset)?.trim().orEmpty()
+            val back = row.getOrNull(offset + 1)?.trim().orEmpty()
             val isCloze = ClozeParser.hasCloze(front)
 
             if (front.isEmpty()) continue
             if (!isCloze && back.isEmpty()) continue
 
-            val rawTags = row.getOrNull(2)?.trim().orEmpty()
+            val rawTags = row.getOrNull(offset + 2)?.trim().orEmpty()
             val tags = rawTags
                 .split(";", "|", " ", ",")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
 
-            val frontImage = row.getOrNull(3)?.trim().orEmpty()
-            val backImage = row.getOrNull(4)?.trim().orEmpty()
+            val frontImage = row.getOrNull(offset + 3)?.trim().orEmpty()
+            val backImage = row.getOrNull(offset + 4)?.trim().orEmpty()
 
             result.add(
                 CsvCardRow(
@@ -93,7 +102,8 @@ object CsvParser {
                     back = back,
                     tags = tags,
                     frontImage = frontImage,
-                    backImage = backImage
+                    backImage = backImage,
+                    deck = deck
                 )
             )
         }

@@ -28,7 +28,10 @@ import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -93,12 +96,28 @@ fun DeckListScreen(
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var renamingDeck by remember { mutableStateOf<DeckWithCounts?>(null) }
     var csvImportTargetDeckId by remember { mutableStateOf<Long?>(null) }
+    var collapsedDeckIds by remember { mutableStateOf(setOf<Long>()) }
 
     val apkgPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             viewModel.importApkg(uri, fallbackName = "Anki Import")
+        }
+    }
+
+    val zipPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val fileName = runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                }
+            }.getOrNull()?.substringBeforeLast('.')?.replace('_', ' ')?.trim()?.ifBlank { null }
+                ?: "Gói bộ thẻ"
+            viewModel.importZipPack(uri, rootName = fileName)
         }
     }
 
@@ -136,6 +155,24 @@ fun DeckListScreen(
         }
     }
 
+    val parentIdsWithChildren = remember(decks) {
+        decks.mapNotNull { it.deck.parentId }.toSet()
+    }
+    val visibleDecks = remember(decks, collapsedDeckIds) {
+        val deckById = decks.associateBy { it.deck.id }
+        decks.filter { item ->
+            var parentId = item.deck.parentId
+            var hidden = false
+            while (parentId != null) {
+                if (parentId in collapsedDeckIds) {
+                    hidden = true
+                    break
+                }
+                parentId = deckById[parentId]?.deck?.parentId
+            }
+            !hidden
+        }
+    }
     val rootDecks = remember(decks) { decks.filter { it.depth == 0 } }
     val totalDueToday = remember(rootDecks) {
         rootDecks.sumOf { it.newCount + it.learningCount + it.reviewCount }
@@ -215,9 +252,20 @@ fun DeckListScreen(
                         }
                     }
 
-                    items(decks, key = { it.deck.id }) { item ->
+                    items(visibleDecks, key = { it.deck.id }) { item ->
+                        val hasChildren = item.deck.id in parentIdsWithChildren
+                        val isCollapsed = item.deck.id in collapsedDeckIds
                         DeckRowCard(
                             item = item,
+                            hasChildren = hasChildren,
+                            isCollapsed = isCollapsed,
+                            onToggleCollapse = {
+                                collapsedDeckIds = if (isCollapsed) {
+                                    collapsedDeckIds - item.deck.id
+                                } else {
+                                    collapsedDeckIds + item.deck.id
+                                }
+                            },
                             onClick = { onOpenDeck(item.deck.id) },
                             onAddCard = { onAddCard(item.deck.id) },
                             onImportCsv = {
@@ -266,6 +314,15 @@ fun DeckListScreen(
                         showAddSheet = false
                         createDeckParentId = null
                         showCreateDeckDialog = true
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text("Nhập gói phân nhóm (.zip)") },
+                    supportingContent = { Text("Tự động tạo bộ thẻ cha & các nhóm con từ nhiều file CSV") },
+                    leadingContent = { Icon(Icons.Default.FolderZip, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        showAddSheet = false
+                        zipPickerLauncher.launch(arrayOf("application/zip", "*/*"))
                     }
                 )
                 ListItem(
@@ -375,6 +432,9 @@ private fun QuickStudyBanner(
 @Composable
 private fun DeckRowCard(
     item: DeckWithCounts,
+    hasChildren: Boolean,
+    isCollapsed: Boolean,
+    onToggleCollapse: () -> Unit,
     onClick: () -> Unit,
     onAddCard: () -> Unit,
     onImportCsv: () -> Unit,
@@ -398,9 +458,18 @@ private fun DeckRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = if (hasChildren) 4.dp else 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (hasChildren) {
+                IconButton(onClick = onToggleCollapse, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                        contentDescription = if (isCollapsed) "Mở rộng" else "Thu gọn",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.deck.name,

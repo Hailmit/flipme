@@ -5,6 +5,10 @@ const HEADER_FIRST = new Set([
   'mặt trước', 'mat truoc', 'câu hỏi', 'từ vựng', 'nội dung'
 ]);
 
+const DECK_HEADER = new Set([
+  'deck', 'group', 'subdeck', 'topic', 'bộ thẻ', 'nhóm', 'chủ đề'
+]);
+
 export function parseCsvOrTxt(rawContent) {
   const content = (rawContent || '').replace(/^\uFEFF/, '');
   if (!content.trim()) return [];
@@ -36,25 +40,29 @@ export function parseCsvOrTxt(rawContent) {
   const records = parseRecords(cleaned, delim);
   if (!records.length) return [];
 
-  const startIdx = HEADER_FIRST.has((records[0][0] || '').trim().toLowerCase()) ? 1 : 0;
+  const firstCol = (records[0][0] || '').trim().toLowerCase();
+  const hasDeckCol = DECK_HEADER.has(firstCol);
+  const startIdx = (hasDeckCol || HEADER_FIRST.has(firstCol)) ? 1 : 0;
+  const off = hasDeckCol ? 1 : 0;
   const out = [];
 
   for (let i = startIdx; i < records.length; i++) {
     const row = records[i];
-    const front = (row[0] || '').trim();
-    const back = (row[1] || '').trim();
+    const deck = hasDeckCol ? (row[0] || '').trim() : '';
+    const front = (row[off] || '').trim();
+    const back = (row[off + 1] || '').trim();
     const isCloze = hasCloze(front);
     if (!front) continue;
     if (!isCloze && !back) continue;
 
-    const tags = (row[2] || '')
+    const tags = (row[off + 2] || '')
       .split(/[;|,\s]+/)
       .map(t => t.trim())
       .filter(Boolean);
-    const frontImage = (row[3] || '').trim();
-    const backImage = (row[4] || '').trim();
+    const frontImage = (row[off + 3] || '').trim();
+    const backImage = (row[off + 4] || '').trim();
 
-    out.push({ front, back, tags: [...new Set(tags)], frontImage, backImage, isCloze });
+    out.push({ deck, front, back, tags: [...new Set(tags)], frontImage, backImage, isCloze });
   }
   return out;
 }

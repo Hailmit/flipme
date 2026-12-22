@@ -103,8 +103,8 @@ class GitHubService @Inject constructor(
             }
         }
 
-        // 3. Collect every .csv / .tsv / .txt / .apkg file inside decks/ and subfolders
-        val supportedExts = setOf("csv", "tsv", "txt", "apkg")
+        // 3. Collect every .csv / .tsv / .txt / .apkg / .zip file inside decks/ and subfolders
+        val supportedExts = setOf("csv", "tsv", "txt", "apkg", "zip")
         val deckFiles = blobs.filter { entry ->
             val fileName = entry.path.substringAfterLast('/')
             val ext = fileName.substringAfterLast('.', "").lowercase()
@@ -182,7 +182,8 @@ class GitHubService @Inject constructor(
             "tai-chinh" to "Tài chính",
             "lich-su" to "Lịch sử",
             "ky-nang-hoc" to "Kỹ năng học",
-            "khoa-hoc" to "Khoa học"
+            "khoa-hoc" to "Khoa học",
+            "vo-thuat" to "Võ thuật"
         )
     }
 

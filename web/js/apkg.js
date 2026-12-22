@@ -1,4 +1,5 @@
 import { hasCloze } from './cloze.js';
+import { parseCsvOrTxt } from './csv.js';
 
 const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const SQLJS_CDN = 'https://cdn.jsdelivr.net/npm/sql.js@1.11.0/dist/';
@@ -188,4 +189,42 @@ export async function parseApkgArrayBuffer(arrayBuffer, fallbackDeckName = 'Anki
   }
 
   return { deckGroups, mediaCount };
+}
+
+/**
+ * Unzips a .zip pack containing multiple .csv/.tsv/.txt files into parent::subdeck groups.
+ */
+export async function parseZipPackArrayBuffer(arrayBuffer, rootDeckName = 'Gói bộ thẻ') {
+  const JSZip = await getJSZip();
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const cleanRoot = (rootDeckName || 'Gói bộ thẻ').trim();
+  const deckGroups = new Map();
+
+  const fileEntries = Object.values(zip.files)
+    .filter(f => !f.dir && !f.name.startsWith('__MACOSX/'))
+    .filter(f => {
+      const base = f.name.split('/').pop();
+      const ext = base.split('.').pop().toLowerCase();
+      return ['csv', 'tsv', 'txt'].includes(ext) && base.toLowerCase() !== 'readme.txt';
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const entry of fileEntries) {
+    const text = await entry.async('string');
+    const rows = parseCsvOrTxt(text);
+    if (!rows.length) continue;
+
+    const base = entry.name.split('/').pop();
+    const subName = base.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+    const prettySub = subName ? (subName.charAt(0).toUpperCase() + subName.slice(1)) : base;
+    const defaultPath = `${cleanRoot}::${prettySub}`;
+
+    for (const row of rows) {
+      const targetPath = row.deck ? row.deck : defaultPath;
+      if (!deckGroups.has(targetPath)) deckGroups.set(targetPath, []);
+      deckGroups.get(targetPath).push(row);
+    }
+  }
+
+  return { deckGroups, subdeckCount: deckGroups.size };
 }

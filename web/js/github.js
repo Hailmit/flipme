@@ -12,7 +12,8 @@ const CATEGORY_LABELS = {
   'tai-chinh': 'Tài chính',
   'lich-su': 'Lịch sử',
   'ky-nang-hoc': 'Kỹ năng học',
-  'khoa-hoc': 'Khoa học'
+  'khoa-hoc': 'Khoa học',
+  'vo-thuat': 'Võ thuật'
 };
 
 function prettifyCategory(folder) {
@@ -53,7 +54,7 @@ export async function fetchGitHubDecks(repo, branch = 'main', token = '') {
     } catch (_) { /* optional */ }
   }
 
-  const supported = new Set(['csv', 'tsv', 'txt', 'apkg']);
+  const supported = new Set(['csv', 'tsv', 'txt', 'apkg', 'zip']);
   return blobs
     .filter(b => {
       const fileName = b.path.split('/').pop();

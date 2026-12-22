@@ -104,13 +104,27 @@ class GitHubLibraryViewModel @Inject constructor(
                         repo = cfg.repo,
                         branch = cfg.branch,
                         filePath = item.file,
-                        fileName = "${item.id}.apkg",
+                        fileName = "${item.id.hashCode()}.apkg",
                         token = cfg.token
                     )
                     try {
                         val summary = repository.importApkg(Uri.fromFile(tempFile), fallbackDeckName = item.name)
                         "Đã tải offline '${item.name}': ${summary.importedCards} thẻ" +
                             if (summary.importedImages > 0) " (${summary.importedImages} ảnh)!" else "!"
+                    } finally {
+                        tempFile.delete()
+                    }
+                } else if (item.format.equals("zip", ignoreCase = true) || item.file.endsWith(".zip", ignoreCase = true)) {
+                    val tempFile = gitHubService.downloadDeckFileToCache(
+                        repo = cfg.repo,
+                        branch = cfg.branch,
+                        filePath = item.file,
+                        fileName = "${item.id.hashCode()}.zip",
+                        token = cfg.token
+                    )
+                    try {
+                        val summary = repository.importZipDeckPack(Uri.fromFile(tempFile), rootDeckName = item.name)
+                        "Đã tải gói '${item.name}': ${summary.importedCards} thẻ (${summary.importedSubdecks} nhóm)!"
                     } finally {
                         tempFile.delete()
                     }

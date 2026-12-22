@@ -1,10 +1,10 @@
 import { Rating, CardState, CardQueue, previewAll, scheduleCard } from './fsrs.js';
 import { nextClozeNumber, renderClozeHtml, escapeHtml } from './cloze.js';
 import { parseCsvOrTxt } from './csv.js';
-import { parseApkgArrayBuffer } from './apkg.js';
+import { parseApkgArrayBuffer, parseZipPackArrayBuffer } from './apkg.js';
 import { Icons } from './icons.js';
 import {
-  seedIfEmpty, getAll, createDeck, deleteDeck, saveNote,
+  seedIfEmpty, getAll, createDeck, ensureDeckPath, deleteDeck, saveNote,
   importRowsIntoDeck, updateCardAndLog, undoReview, updateCard,
   deleteNote, exportFullBackup, restoreFullBackup
 } from './db.js';
@@ -43,6 +43,7 @@ const state = {
   libraryError: null,
   downloadingId: null,
   downloadedIds: new Set(JSON.parse(localStorage.getItem('flipme_downloaded_ids') || '[]')),
+  collapsedDeckIds: new Set(),
   sheet: null,
   sheetDeckId: null,
   csvTargetDeckId: null
@@ -52,6 +53,7 @@ const appEl = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 const csvInput = document.getElementById('csvFileInput');
 const apkgInput = document.getElementById('apkgFileInput');
+const zipInput = document.getElementById('zipFileInput');
 const jsonInput = document.getElementById('jsonFileInput');
 
 let toastTimer = null;
@@ -81,9 +83,25 @@ async function refreshData() {
   state.logs = logs;
 }
 
+function collectSubtreeDeckIds(rootId) {
+  const ids = new Set([rootId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const d of state.decks) {
+      if (d.parentId && ids.has(d.parentId) && !ids.has(d.id)) {
+        ids.add(d.id);
+        added = true;
+      }
+    }
+  }
+  return ids;
+}
+
 function getDeckCounts(deckId) {
   const now = Date.now();
-  const list = state.cards.filter(c => c.deckId === deckId);
+  const ids = collectSubtreeDeckIds(deckId);
+  const list = state.cards.filter(c => ids.has(c.deckId));
   const active = list.filter(c => c.queue === CardQueue.NORMAL);
   return {
     total: list.length,
@@ -95,7 +113,8 @@ function getDeckCounts(deckId) {
 
 function pickNextCard(deckId) {
   const now = Date.now();
-  const active = state.cards.filter(c => c.deckId === deckId && c.queue === CardQueue.NORMAL);
+  const ids = collectSubtreeDeckIds(deckId);
+  const active = state.cards.filter(c => ids.has(c.deckId) && c.queue === CardQueue.NORMAL);
   const dueLearning = active.filter(c => (c.state === CardState.LEARNING || c.state === CardState.RELEARNING) && c.dueAt <= now).sort((a, b) => a.dueAt - b.dueAt);
   if (dueLearning.length) return dueLearning[0];
   const dueReview = active.filter(c => c.state === CardState.REVIEW && c.dueAt <= now).sort((a, b) => a.dueAt - b.dueAt);
@@ -184,11 +203,23 @@ async function importApkgData(arrayBuffer, fallbackName) {
   const { deckGroups, mediaCount } = await parseApkgArrayBuffer(arrayBuffer, fallbackName);
   let totalCards = 0;
   for (const [deckName, rows] of deckGroups.entries()) {
-    const deckId = await createDeck(deckName);
+    const deckId = await ensureDeckPath(deckName);
     totalCards += await importRowsIntoDeck(deckId, rows);
   }
   await refreshData();
   return { totalCards, mediaCount };
+}
+
+async function importZipPackData(arrayBuffer, rootName) {
+  showToast('Đang giải nén gói .zip...');
+  const { deckGroups, subdeckCount } = await parseZipPackArrayBuffer(arrayBuffer, rootName);
+  let totalCards = 0;
+  for (const [deckPath, rows] of deckGroups.entries()) {
+    const deckId = await ensureDeckPath(deckPath);
+    totalCards += await importRowsIntoDeck(deckId, rows);
+  }
+  await refreshData();
+  return { totalCards, subdeckCount };
 }
 
 function isRemoteDeckDownloaded(item) {
@@ -211,12 +242,32 @@ async function downloadRemoteDeck(item) {
       const { totalCards, mediaCount } = await importApkgData(buf, item.name);
       markRemoteDeckDownloaded(item.id);
       showToast(`Đã tải "${item.name}": ${totalCards} thẻ${mediaCount ? ` (${mediaCount} ảnh)` : ''}!`);
+    } else if (item.format === 'zip') {
+      const buf = await downloadBinaryFile(item.downloadUrl);
+      const { totalCards, subdeckCount } = await importZipPackData(buf, item.name);
+      markRemoteDeckDownloaded(item.id);
+      showToast(`Đã tải gói "${item.name}": ${totalCards} thẻ (${subdeckCount} nhóm)!`);
     } else {
       const text = await downloadTextFile(item.downloadUrl);
       const rows = parseCsvOrTxt(text);
       if (!rows.length) throw new Error('Không tìm thấy thẻ hợp lệ trong file');
-      const deckId = await createDeck(item.name);
-      const count = await importRowsIntoDeck(deckId, rows);
+      const hasDeckPaths = rows.some(r => r.deck);
+      let count = 0;
+      if (hasDeckPaths) {
+        const groups = new Map();
+        for (const r of rows) {
+          const p = r.deck || item.name;
+          if (!groups.has(p)) groups.set(p, []);
+          groups.get(p).push(r);
+        }
+        for (const [p, gRows] of groups.entries()) {
+          const dId = await ensureDeckPath(p);
+          count += await importRowsIntoDeck(dId, gRows);
+        }
+      } else {
+        const deckId = await ensureDeckPath(item.name);
+        count = await importRowsIntoDeck(deckId, rows);
+      }
       await refreshData();
       markRemoteDeckDownloaded(item.id);
       showToast(`Đã tải offline "${item.name}": ${count} thẻ!`);
@@ -288,9 +339,23 @@ function buildDecksHtml() {
   if (!state.decks.length) {
     return `<div style="text-align:center;color:var(--muted);margin-top:80px;">Chưa có bộ thẻ nào.<br/>Nhấn nút + để tạo hoặc tải bộ thẻ!</div>`;
   }
-  const deckStats = state.decks.map(d => ({ deck: d, counts: getDeckCounts(d.id) }));
-  const totalDue = deckStats.reduce((s, x) => s + x.counts.newCount + x.counts.learningCount + x.counts.reviewCount, 0);
-  const nextDeck = deckStats.find(x => x.counts.newCount + x.counts.learningCount + x.counts.reviewCount > 0);
+  const sortedDecks = [...state.decks].sort((a, b) => (a.fullName || a.name).localeCompare(b.fullName || b.name));
+  const byId = new Map(sortedDecks.map(d => [d.id, d]));
+  const parentIdsWithChildren = new Set(sortedDecks.filter(d => d.parentId).map(d => d.parentId));
+
+  const visibleDecks = sortedDecks.filter(d => {
+    let pid = d.parentId;
+    while (pid) {
+      if (state.collapsedDeckIds.has(pid)) return false;
+      pid = byId.get(pid)?.parentId;
+    }
+    return true;
+  });
+
+  const rootDecks = sortedDecks.filter(d => !d.parentId);
+  const rootStats = rootDecks.map(d => ({ deck: d, counts: getDeckCounts(d.id) }));
+  const totalDue = rootStats.reduce((s, x) => s + x.counts.newCount + x.counts.learningCount + x.counts.reviewCount, 0);
+  const nextDeck = rootStats.find(x => x.counts.newCount + x.counts.learningCount + x.counts.reviewCount > 0);
 
   const banner = nextDeck ? `
     <div class="banner">
@@ -302,8 +367,14 @@ function buildDecksHtml() {
     </div>
   ` : '';
 
-  const rows = deckStats.map(({ deck, counts }) => `
-    <div class="card deck-row" data-study="${deck.id}">
+  const rows = visibleDecks.map(deck => {
+    const counts = getDeckCounts(deck.id);
+    const depth = ((deck.fullName || deck.name).split('::').length - 1);
+    const hasChildren = parentIdsWithChildren.has(deck.id);
+    const isCollapsed = state.collapsedDeckIds.has(deck.id);
+    return `
+    <div class="card deck-row" style="margin-left:${depth * 14}px;padding-left:${hasChildren ? '6px' : '16px'};" data-study="${deck.id}">
+      ${hasChildren ? `<button class="icon-btn muted" data-toggle-collapse="${deck.id}" style="width:32px;height:32px;transform:rotate(${isCollapsed ? '0deg' : '90deg'});transition:transform 0.15s;">${Icons.chevronRight(20)}</button>` : ''}
       <div style="flex:1;min-width:0;">
         <div class="deck-name">${escapeHtml(deck.name)}</div>
         <div class="deck-sub">${counts.total} thẻ</div>
@@ -314,8 +385,8 @@ function buildDecksHtml() {
         <span class="pill ${counts.reviewCount ? 'green' : 'zero'}">${counts.reviewCount}</span>
         <button class="icon-btn muted" data-deck-menu="${deck.id}">${Icons.moreVert(20)}</button>
       </div>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 
   return banner + rows;
 }
@@ -655,6 +726,10 @@ function buildSheetHtml() {
             <div class="list-row" id="shNewDeck">
               <span class="list-row-ico">${Icons.newFolder(22)}</span>
               <div class="list-row-body"><div class="list-row-title">Tạo bộ thẻ mới</div><div class="list-row-sub">Nhóm thẻ theo môn học hoặc chủ đề</div></div>
+            </div>
+            <div class="list-row" id="shImportZip">
+              <span class="list-row-ico">${Icons.newFolder(22)}</span>
+              <div class="list-row-body"><div class="list-row-title">Nhập gói phân nhóm (.zip)</div><div class="list-row-sub">Tự tạo bộ thẻ cha & các nhóm con từ nhiều file CSV</div></div>
             </div>
             <div class="list-row" id="shImportApkg">
               <span class="list-row-ico">${Icons.fileOpen(22)}</span>
@@ -1048,9 +1123,18 @@ function bindMainEvents() {
   document.getElementById('btnOpenLib')?.addEventListener('click', () => { state.overlay = 'library'; loadGitHubLibrary(); });
   document.getElementById('btnOpenGuide')?.addEventListener('click', () => { state.overlay = 'guide'; render(); });
 
+  document.querySelectorAll('[data-toggle-collapse]').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const id = Number(btn.dataset.toggleCollapse);
+      if (state.collapsedDeckIds.has(id)) state.collapsedDeckIds.delete(id);
+      else state.collapsedDeckIds.add(id);
+      render();
+    };
+  });
   document.querySelectorAll('[data-study]').forEach(el => {
     el.onclick = (e) => {
-      if (e.target.closest('[data-deck-menu]')) return;
+      if (e.target.closest('[data-deck-menu]') || e.target.closest('[data-toggle-collapse]')) return;
       startStudy(Number(el.dataset.study));
     };
   });
@@ -1137,6 +1221,7 @@ function bindSheetEvents() {
     state.sheet = null; state.editNoteId = null; state.editDeckId = state.decks[0]?.id || null; state.overlay = 'editor'; render();
   });
   document.getElementById('shNewDeck')?.addEventListener('click', () => { state.sheet = 'newDeck'; render(); });
+  document.getElementById('shImportZip')?.addEventListener('click', () => { state.sheet = null; render(); zipInput.click(); });
   document.getElementById('shImportApkg')?.addEventListener('click', () => { state.sheet = null; render(); apkgInput.click(); });
   document.getElementById('shOpenLib')?.addEventListener('click', () => { state.sheet = null; state.overlay = 'library'; loadGitHubLibrary(); });
 
@@ -1201,6 +1286,21 @@ apkgInput.onchange = async (e) => {
     render();
   } catch (err) {
     showToast(`Lỗi nhập .apkg: ${err.message}`);
+  }
+};
+
+zipInput.onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const buf = await file.arrayBuffer();
+    const rootName = file.name.replace(/\.zip$/i, '').replace(/[_-]+/g, ' ').trim() || 'Gói bộ thẻ';
+    const { totalCards, subdeckCount } = await importZipPackData(buf, rootName);
+    showToast(`Đã nhập gói "${rootName}": ${totalCards} thẻ (${subdeckCount} nhóm)!`);
+    render();
+  } catch (err) {
+    showToast(`Lỗi nhập .zip: ${err.message}`);
   }
 };
 

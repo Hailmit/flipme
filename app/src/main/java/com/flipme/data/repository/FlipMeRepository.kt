@@ -1,9 +1,13 @@
 package com.flipme.data.repository
 
+import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.flipme.data.anki.ApkgImporter
 import com.flipme.data.local.FlipMeDatabase
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.util.zip.ZipInputStream
 import com.flipme.data.local.entity.CardEntity
 import com.flipme.data.local.entity.DeckEntity
 import com.flipme.data.local.entity.DeckOptionsEntity
@@ -78,8 +82,14 @@ data class ApkgImportSummary(
     val importedImages: Int
 )
 
+data class ZipImportSummary(
+    val importedCards: Int,
+    val importedSubdecks: Int
+)
+
 @Singleton
 class FlipMeRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val db: FlipMeDatabase,
     private val fsrsScheduler: FsrsScheduler,
     private val apkgImporter: ApkgImporter
@@ -597,7 +607,13 @@ class FlipMeRepository @Inject constructor(
         var totalCardsInserted = 0
 
         db.withTransaction {
+            val existingDecks = deckDao.getAll().associateBy { it.fullName }.toMutableMap()
             rows.forEach { row ->
+                val targetDeckId = if (row.deck.isNotBlank()) {
+                    ensureDeckPath(row.deck, existingDecks, now)
+                } else {
+                    deckId
+                }
                 val isClozeRow = ClozeParser.hasCloze(row.front)
                 val rowNoteTypeId = when {
                     isClozeRow -> 3L
@@ -622,7 +638,7 @@ class FlipMeRepository @Inject constructor(
                         cardDao.insert(
                             CardEntity(
                                 noteId = noteId,
-                                deckId = deckId,
+                                deckId = targetDeckId,
                                 templateOrdinal = num - 1,
                                 dueAt = now
                             )
@@ -633,7 +649,7 @@ class FlipMeRepository @Inject constructor(
                     cardDao.insert(
                         CardEntity(
                             noteId = noteId,
-                            deckId = deckId,
+                            deckId = targetDeckId,
                             templateOrdinal = 0,
                             dueAt = now
                         )
@@ -643,7 +659,7 @@ class FlipMeRepository @Inject constructor(
                         cardDao.insert(
                             CardEntity(
                                 noteId = noteId,
-                                deckId = deckId,
+                                deckId = targetDeckId,
                                 templateOrdinal = 1,
                                 dueAt = now
                             )
@@ -654,6 +670,140 @@ class FlipMeRepository @Inject constructor(
             }
         }
         return CsvImportResult(importedCount = totalCardsInserted, skippedCount = 0)
+    }
+
+    suspend fun importZipDeckPack(uri: Uri, rootDeckName: String): ZipImportSummary {
+        val entries = mutableListOf<Pair<String, String>>()
+        context.contentResolver.openInputStream(uri)?.use { raw ->
+            ZipInputStream(raw).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory && !entry.name.startsWith("__MACOSX/")) {
+                        val fileName = File(entry.name).name
+                        val ext = fileName.substringAfterLast('.', "").lowercase()
+                        if (ext in setOf("csv", "tsv", "txt") && !fileName.equals("readme.txt", ignoreCase = true)) {
+                            val text = zip.bufferedReader(Charsets.UTF_8).readText()
+                            entries.add(entry.name to text)
+                        }
+                    }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+        } ?: error("Không thể mở file .zip")
+
+        if (entries.isEmpty()) return ZipImportSummary(importedCards = 0, importedSubdecks = 0)
+        entries.sortBy { it.first.lowercase() }
+
+        val cleanRoot = rootDeckName.trim().ifBlank { "Bộ thẻ ZIP" }
+        val now = System.currentTimeMillis()
+        var totalCards = 0
+        var subdeckCount = 0
+
+        db.withTransaction {
+            val existingDecks = deckDao.getAll().associateBy { it.fullName }.toMutableMap()
+            ensureDeckPath(cleanRoot, existingDecks, now)
+
+            entries.forEach { (entryPath, content) ->
+                val rows = CsvParser.parse(content)
+                if (rows.isEmpty()) return@forEach
+
+                val subName = File(entryPath).name
+                    .substringBeforeLast('.')
+                    .replace('_', ' ')
+                    .replace('-', ' ')
+                    .trim()
+                    .replaceFirstChar { it.uppercase() }
+                val defaultFullPath = "$cleanRoot::$subName"
+                subdeckCount++
+
+                rows.forEach { row ->
+                    val targetPath = if (row.deck.isNotBlank()) row.deck else defaultFullPath
+                    val targetDeckId = ensureDeckPath(targetPath, existingDecks, now)
+                    val isClozeRow = ClozeParser.hasCloze(row.front)
+                    val noteId = noteDao.insert(
+                        NoteEntity(
+                            noteTypeId = if (isClozeRow) 3L else 1L,
+                            front = row.front,
+                            back = row.back,
+                            frontImage = row.frontImage,
+                            backImage = row.backImage,
+                            tags = row.tags.joinToString(","),
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                    )
+                    if (isClozeRow) {
+                        val clozeNumbers = ClozeParser.extractClozeNumbers(row.front).ifEmpty { listOf(1) }
+                        clozeNumbers.forEach { num ->
+                            cardDao.insert(
+                                CardEntity(
+                                    noteId = noteId,
+                                    deckId = targetDeckId,
+                                    templateOrdinal = num - 1,
+                                    dueAt = now
+                                )
+                            )
+                            totalCards++
+                        }
+                    } else {
+                        cardDao.insert(
+                            CardEntity(
+                                noteId = noteId,
+                                deckId = targetDeckId,
+                                templateOrdinal = 0,
+                                dueAt = now
+                            )
+                        )
+                        totalCards++
+                    }
+                }
+            }
+        }
+        return ZipImportSummary(importedCards = totalCards, importedSubdecks = subdeckCount)
+    }
+
+    private suspend fun ensureDeckPath(
+        fullDeckName: String,
+        existingDecks: MutableMap<String, DeckEntity>,
+        now: Long
+    ): Long {
+        val parts = fullDeckName.split("::").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return existingDecks.values.firstOrNull()?.id ?: 1L
+
+        var parentId: Long? = null
+        var currentPath = ""
+        var lastId = 1L
+
+        for (part in parts) {
+            currentPath = if (currentPath.isEmpty()) part else "$currentPath::$part"
+            val existing = existingDecks[currentPath]
+            if (existing != null) {
+                parentId = existing.id
+                lastId = existing.id
+            } else {
+                val newId = deckDao.insert(
+                    DeckEntity(
+                        parentId = parentId,
+                        optionsId = 1L,
+                        name = part,
+                        fullName = currentPath,
+                        createdAt = now
+                    )
+                )
+                existingDecks[currentPath] = DeckEntity(
+                    id = newId,
+                    parentId = parentId,
+                    optionsId = 1L,
+                    name = part,
+                    fullName = currentPath,
+                    createdAt = now
+                )
+                parentId = newId
+                lastId = newId
+            }
+        }
+        return lastId
     }
 
     suspend fun exportDeckToCsv(deckId: Long): String {
