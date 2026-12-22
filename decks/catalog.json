@@ -4,8 +4,9 @@
       "id": "ielts_collocations_starter",
       "name": "IELTS Core Collocations",
       "description": "Các cụm từ IELTS thông dụng kèm nghĩa tiếng Việt và ví dụ thực tế.",
-      "file": "decks/ielts_starter.csv",
+      "file": "decks/Ngoai-ngu/ielts_starter.csv",
       "format": "csv",
+      "category": "Ngoại ngữ",
       "cardCount": 5,
       "tags": ["ielts", "english", "basic"]
     },
@@ -13,8 +14,9 @@
       "id": "srs_cloze_starter",
       "name": "Kỹ thuật học tập (Cloze)",
       "description": "Bộ thẻ điền khuyết (Cloze) về Active Recall và thuật toán FSRS-5.",
-      "file": "decks/cloze_starter.csv",
+      "file": "decks/Ky-nang-hoc/cloze_starter.csv",
       "format": "csv",
+      "category": "Kỹ năng học",
       "cardCount": 4,
       "tags": ["cloze", "srs", "learning"]
     }

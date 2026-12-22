@@ -25,18 +25,22 @@ data class RemoteDeckItem(
     val name: String,
     val description: String = "",
     val file: String,
-    val format: String = "csv", // "csv" or "apkg"
+    val format: String = "csv", // "csv", "tsv", "txt", or "apkg"
+    val category: String = "Chung",
     val cardCount: Int = 0,
     val tags: List<String> = emptyList()
 )
 
 @Serializable
-data class GitHubContentItem(
-    val name: String,
+data class GitHubTreeResponse(
+    val tree: List<GitHubTreeEntry> = emptyList()
+)
+
+@Serializable
+data class GitHubTreeEntry(
     val path: String,
-    val type: String = "file",
-    val size: Long = 0L,
-    @SerialName("download_url") val downloadUrl: String? = null
+    val type: String = "blob",
+    val size: Long = 0L
 )
 
 @Serializable
@@ -80,16 +84,17 @@ class GitHubService @Inject constructor(
         val cleanRepo = repo.trim().removePrefix("https://github.com/").removeSuffix("/")
         require(cleanRepo.contains("/")) { "Định dạng repo phải là username/ten-repo" }
 
-        // 1. Auto-scan all files inside decks/ via GitHub Contents API (instant, no CDN cache)
-        val contentsUrl = "https://api.github.com/repos/$cleanRepo/contents/decks?ref=$branch"
-        val contentsRaw = httpGetText(contentsUrl, token, accept = "application/vnd.github+json")
-        val files = json.decodeFromString<List<GitHubContentItem>>(contentsRaw)
-            .filter { it.type == "file" }
+        // 1. Recursively scan decks/** via GitHub Git Trees API (1 single call, zero N+1)
+        val treeUrl = "https://api.github.com/repos/$cleanRepo/git/trees/$branch?recursive=1"
+        val treeRaw = httpGetText(treeUrl, token, accept = "application/vnd.github+json")
+        val blobs = json.decodeFromString<GitHubTreeResponse>(treeRaw).tree
+            .filter { it.type == "blob" && it.path.startsWith("decks/") }
 
-        // 2. Load optional catalog.json metadata if present
+        // 2. Load optional decks/catalog.json metadata if present
         val catalogByPath = mutableMapOf<String, RemoteDeckItem>()
-        files.firstOrNull { it.name.equals("catalog.json", ignoreCase = true) }?.downloadUrl?.let { catalogUrl ->
+        if (blobs.any { it.path.equals("decks/catalog.json", ignoreCase = true) }) {
             runCatching {
+                val catalogUrl = encodeRawUrl(cleanRepo, branch, "decks/catalog.json")
                 val catalogText = httpGetText(catalogUrl, token)
                 val catalog = json.decodeFromString<RemoteDeckCatalog>(catalogText)
                 catalog.decks.forEach { item ->
@@ -98,48 +103,87 @@ class GitHubService @Inject constructor(
             }
         }
 
-        // 3. Merge catalog metadata with every .csv / .tsv / .txt / .apkg file found in decks/
+        // 3. Collect every .csv / .tsv / .txt / .apkg file inside decks/ and subfolders
         val supportedExts = setOf("csv", "tsv", "txt", "apkg")
-        val deckFiles = files.filter { file ->
-            val ext = file.name.substringAfterLast('.', "").lowercase()
-            ext in supportedExts && !file.name.equals("readme.txt", ignoreCase = true)
+        val deckFiles = blobs.filter { entry ->
+            val fileName = entry.path.substringAfterLast('/')
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            ext in supportedExts && !fileName.equals("readme.txt", ignoreCase = true)
         }
 
-        deckFiles.map { file ->
-            val ext = file.name.substringAfterLast('.', "").lowercase()
-            val meta = catalogByPath[file.path.trimStart('/')]
-            val directUrl = file.downloadUrl ?: file.path
+        deckFiles.map { entry ->
+            val relPath = entry.path.removePrefix("decks/")
+            val segments = relPath.split("/")
+            val fileName = segments.last()
+            val folderCategory = if (segments.size >= 2) prettifyCategory(segments.first()) else "Chung"
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            val meta = catalogByPath[entry.path.trimStart('/')]
+            val directUrl = encodeRawUrl(cleanRepo, branch, entry.path)
 
             if (meta != null) {
                 meta.copy(
                     file = directUrl,
-                    format = meta.format.ifBlank { ext }
+                    format = meta.format.ifBlank { ext },
+                    category = meta.category.takeIf { it.isNotBlank() && it != "Chung" } ?: folderCategory
                 )
             } else {
-                val prettyName = file.name
+                val prettyName = fileName
                     .substringBeforeLast('.')
                     .replace('_', ' ')
                     .replace('-', ' ')
                     .trim()
                     .replaceFirstChar { it.uppercase() }
-                val sizeLabel = formatFileSize(file.size)
+                val sizeLabel = formatFileSize(entry.size)
                 RemoteDeckItem(
-                    id = file.path,
-                    name = prettyName.ifBlank { file.name },
+                    id = entry.path,
+                    name = prettyName.ifBlank { fileName },
                     description = "Tự động quét từ GitHub • $sizeLabel",
                     file = directUrl,
                     format = ext,
+                    category = folderCategory,
                     cardCount = 0,
                     tags = listOf(ext)
                 )
             }
+        }.sortedWith(compareBy({ it.category }, { it.name }))
+    }
+
+    private fun encodeRawUrl(cleanRepo: String, branch: String, path: String): String {
+        val encodedPath = path.trimStart('/').split("/").joinToString("/") { segment ->
+            java.net.URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
         }
+        return "https://raw.githubusercontent.com/$cleanRepo/$branch/$encodedPath"
+    }
+
+    private fun prettifyCategory(folder: String): String {
+        val key = folder.trim().lowercase().replace('_', '-')
+        return CATEGORY_LABELS[key]
+            ?: folder.replace('_', ' ').replace('-', ' ').trim().replaceFirstChar { it.uppercase() }
     }
 
     private fun formatFileSize(bytes: Long): String = when {
         bytes < 1024L -> "$bytes B"
         bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
         else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+
+    companion object {
+        private val CATEGORY_LABELS = mapOf(
+            "ngoai-ngu" to "Ngoại ngữ",
+            "languages" to "Ngoại ngữ",
+            "english" to "Tiếng Anh",
+            "y-khoa" to "Y khoa",
+            "medicine" to "Y khoa",
+            "luat" to "Luật",
+            "law" to "Luật",
+            "it" to "Công nghệ IT",
+            "tech" to "Công nghệ IT",
+            "kinh-te" to "Kinh tế",
+            "tai-chinh" to "Tài chính",
+            "lich-su" to "Lịch sử",
+            "ky-nang-hoc" to "Kỹ năng học",
+            "khoa-hoc" to "Khoa học"
+        )
     }
 
     suspend fun downloadDeckText(

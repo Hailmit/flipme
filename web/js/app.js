@@ -38,6 +38,8 @@ const state = {
   browseFilter: 'all',
   // GitHub Library
   remoteDecks: [],
+  libraryCategory: 'Tất cả',
+  libraryQuery: '',
   libraryLoading: false,
   libraryError: null,
   downloadingId: null,
@@ -728,6 +730,14 @@ function renderEditor() {
 }
 
 function renderLibrary() {
+  const categories = ['Tất cả', ...Array.from(new Set(state.remoteDecks.map(d => d.category || 'Chung'))).sort()];
+  const q = state.libraryQuery.trim().toLowerCase();
+  const filtered = state.remoteDecks.filter(item => {
+    const matchCat = state.libraryCategory === 'Tất cả' || item.category === state.libraryCategory;
+    const matchQ = !q || item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q) || (item.category || '').toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
   appEl.innerHTML = `
     <div class="screen">
       <header class="topbar">
@@ -742,16 +752,22 @@ function renderLibrary() {
         <div class="banner">
           <div>
             <div class="banner-title">Repo: ${escapeHtml(state.githubRepo)}</div>
-            <div class="banner-sub">Tự quét .csv, .tsv, .txt trong decks/ về học offline</div>
+            <div class="banner-sub">Tự phân loại theo thư mục con trong decks/</div>
           </div>
         </div>
-        ${state.libraryLoading ? `<div style="text-align:center;color:var(--muted);margin-top:40px;">Đang tải danh sách từ GitHub...</div>` : ''}
+        ${!state.libraryLoading && !state.libraryError && state.remoteDecks.length ? `
+          <input id="libSearch" class="input" placeholder="Tìm bộ thẻ theo tên hoặc lĩnh vực..." value="${escapeHtml(state.libraryQuery)}" />
+          <div class="chips">
+            ${categories.map(cat => `<button class="chip ${state.libraryCategory === cat ? 'active' : ''}" data-lib-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`).join('')}
+          </div>
+        ` : ''}
+        ${state.libraryLoading ? `<div style="text-align:center;color:var(--muted);margin-top:40px;">Đang quét thư mục decks/ từ GitHub...</div>` : ''}
         ${state.libraryError ? `<div class="card" style="color:var(--red);">${escapeHtml(state.libraryError)}</div>` : ''}
-        ${!state.libraryLoading && !state.libraryError ? state.remoteDecks.map(item => `
+        ${!state.libraryLoading && !state.libraryError ? filtered.map(item => `
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div style="font-weight:700;">${escapeHtml(item.name)}</div>
-              <span class="pill blue">${item.format.toUpperCase()}</span>
+              <span class="pill blue">${escapeHtml(item.category)} • ${item.format.toUpperCase()}</span>
             </div>
             <div class="deck-sub" style="margin:6px 0 10px;">${escapeHtml(item.description)}</div>
             <button class="btn tonal" data-dl-deck="${escapeHtml(item.id)}" ${state.downloadingId === item.id ? 'disabled' : ''}>
@@ -766,6 +782,13 @@ function renderLibrary() {
   document.getElementById('btnBack').onclick = () => { state.overlay = null; render(); };
   document.getElementById('btnRefreshLib').onclick = loadGitHubLibrary;
   document.getElementById('btnEditRepo').onclick = () => { state.sheet = 'repoConfig'; render(); };
+  const libSearch = document.getElementById('libSearch');
+  if (libSearch) {
+    libSearch.oninput = (e) => { state.libraryQuery = e.target.value; render(); document.getElementById('libSearch')?.focus(); };
+  }
+  document.querySelectorAll('[data-lib-cat]').forEach(btn => {
+    btn.onclick = () => { state.libraryCategory = btn.dataset.libCat; render(); };
+  });
   document.querySelectorAll('[data-dl-deck]').forEach(btn => {
     btn.onclick = () => {
       const item = state.remoteDecks.find(x => x.id === btn.dataset.dlDeck);

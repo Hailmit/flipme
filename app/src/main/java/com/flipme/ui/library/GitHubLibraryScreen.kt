@@ -1,5 +1,6 @@
 package com.flipme.ui.library
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +68,23 @@ fun GitHubLibraryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showConfigDialog by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("Tất cả") }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val categories = remember(state.items) {
+        listOf("Tất cả") + state.items.map { it.category }.distinct().sorted()
+    }
+    val filteredItems = remember(state.items, selectedCategory, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        state.items.filter { item ->
+            val matchCat = selectedCategory == "Tất cả" || item.category == selectedCategory
+            val matchQ = q.isEmpty() ||
+                item.name.lowercase().contains(q) ||
+                item.description.lowercase().contains(q) ||
+                item.category.lowercase().contains(q)
+            matchCat && matchQ
+        }
+    }
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let { msg ->
@@ -186,12 +207,39 @@ fun GitHubLibraryScreen(
                 }
 
                 else -> {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Tìm bộ thẻ theo tên hoặc lĩnh vực...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    if (categories.size > 2) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            categories.forEach { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat },
+                                    label = { Text(cat) }
+                                )
+                            }
+                        }
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(state.items, key = { it.id }) { item ->
+                        items(filteredItems, key = { it.id }) { item ->
                             RemoteDeckCard(
                                 item = item,
                                 isDownloading = state.downloadingDeckId == item.id,
@@ -250,7 +298,7 @@ private fun RemoteDeckCard(
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
-                        text = item.format.uppercase(),
+                        text = "${item.category} • ${item.format.uppercase()}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FlipMeColors.NewBlue,
