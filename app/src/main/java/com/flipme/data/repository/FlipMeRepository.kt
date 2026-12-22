@@ -23,6 +23,7 @@ import com.flipme.domain.model.CardState
 import com.flipme.domain.model.DailyReviewStat
 import com.flipme.domain.model.Deck
 import com.flipme.domain.model.DeckOptions
+import com.flipme.domain.model.DeckReviewShare
 import com.flipme.domain.model.DeckWithCounts
 import com.flipme.domain.model.Note
 import com.flipme.domain.model.NoteType
@@ -445,8 +446,9 @@ class FlipMeRepository @Inject constructor(
 
     fun observeStudyStats(): Flow<StudyStats> = combine(
         cardDao.observeAll(),
-        reviewLogDao.observeAll()
-    ) { cards, logs ->
+        reviewLogDao.observeAll(),
+        deckDao.observeAll()
+    ) { cards, logs, decks ->
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val startOfToday = today.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -467,18 +469,71 @@ class FlipMeRepository @Inject constructor(
             cursor = cursor.minusDays(1)
         }
 
+        val retentionPercent = if (logs.isEmpty()) 100 else {
+            val recalled = logs.count { it.rating != Rating.AGAIN.value }
+            ((recalled * 100.0) / logs.size).toInt().coerceIn(0, 100)
+        }
+
         val dayFormatter = DateTimeFormatter.ofPattern("E", Locale("vi", "VN"))
         val last7Days = (6 downTo 0).map { offset ->
             val date = today.minusDays(offset.toLong())
             val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
             val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            val count = logs.count { it.reviewedAt in start until end }
+            val dayLogs = logs.filter { it.reviewedAt in start until end }
             DailyReviewStat(
                 dayEpoch = date.toEpochDay(),
                 label = date.format(dayFormatter),
-                reviewCount = count
+                reviewCount = dayLogs.size,
+                studyMinutes = (dayLogs.sumOf { it.durationMs } / 60_000L).toInt()
             )
         }
+
+        val last30Days = (29 downTo 0).map { offset ->
+            val date = today.minusDays(offset.toLong())
+            val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val dayLogs = logs.filter { it.reviewedAt in start until end }
+            DailyReviewStat(
+                dayEpoch = date.toEpochDay(),
+                label = "${date.dayOfMonth}",
+                reviewCount = dayLogs.size,
+                studyMinutes = (dayLogs.sumOf { it.durationMs } / 60_000L).toInt()
+            )
+        }
+
+        val last12Months = (11 downTo 0).map { offset ->
+            val monthStartDate = today.withDayOfMonth(1).minusMonths(offset.toLong())
+            val nextMonthDate = monthStartDate.plusMonths(1)
+            val start = monthStartDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = nextMonthDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val monthLogs = logs.filter { it.reviewedAt in start until end }
+            DailyReviewStat(
+                dayEpoch = monthStartDate.toEpochDay(),
+                label = "T${monthStartDate.monthValue}",
+                reviewCount = monthLogs.size,
+                studyMinutes = (monthLogs.sumOf { it.durationMs } / 60_000L).toInt()
+            )
+        }
+
+        // Deck distribution share (Forest-style tag/topic distribution)
+        val cardToDeckId = cards.associate { it.id to it.deckId }
+        val deckNames = decks.associate { it.id to it.name }
+        val deckReviewCounts = mutableMapOf<String, Int>()
+        logs.forEach { log ->
+            val deckName = cardToDeckId[log.cardId]?.let { deckNames[it] } ?: "Khác"
+            deckReviewCounts[deckName] = (deckReviewCounts[deckName] ?: 0) + 1
+        }
+        val totalLogCount = logs.size.coerceAtLeast(1)
+        val topDeckShares = deckReviewCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { (name, count) ->
+                DeckReviewShare(
+                    deckName = name,
+                    reviewCount = count,
+                    percent = ((count * 100.0) / totalLogCount).toInt().coerceIn(1, 100)
+                )
+            }
 
         val newTotal = cards.count { it.state == CardState.NEW.value }
         val learningTotal = cards.count {
@@ -492,11 +547,15 @@ class FlipMeRepository @Inject constructor(
             newLearnedToday = newLearnedToday,
             studyTimeMinutesToday = studyTimeMinutesToday,
             currentStreakDays = streak,
+            retentionPercent = retentionPercent,
             newCardsTotal = newTotal,
             learningCardsTotal = learningTotal,
             youngCardsTotal = youngTotal,
             matureCardsTotal = matureTotal,
-            last7Days = last7Days
+            last7Days = last7Days,
+            last30Days = last30Days,
+            last12Months = last12Months,
+            topDeckShares = topDeckShares
         )
     }
 

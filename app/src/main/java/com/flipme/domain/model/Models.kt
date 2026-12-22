@@ -157,7 +157,14 @@ data class BrowserCardItem(
 data class DailyReviewStat(
     val dayEpoch: Long,
     val label: String,
-    val reviewCount: Int
+    val reviewCount: Int,
+    val studyMinutes: Int = 0
+)
+
+data class DeckReviewShare(
+    val deckName: String,
+    val reviewCount: Int,
+    val percent: Int
 )
 
 data class StudyStats(
@@ -165,9 +172,13 @@ data class StudyStats(
     val newLearnedToday: Int,
     val studyTimeMinutesToday: Int,
     val currentStreakDays: Int,
+    val retentionPercent: Int = 100,
     val newCardsTotal: Int,
     val learningCardsTotal: Int,
     val youngCardsTotal: Int,
     val matureCardsTotal: Int,
-    val last7Days: List<DailyReviewStat>
+    val last7Days: List<DailyReviewStat>,
+    val last30Days: List<DailyReviewStat> = emptyList(),
+    val last12Months: List<DailyReviewStat> = emptyList(),
+    val topDeckShares: List<DeckReviewShare> = emptyList()
 )

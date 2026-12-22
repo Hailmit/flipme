@@ -35,6 +35,7 @@ const state = {
   browseQuery: '',
   browseFilter: 'all',
   browseDeckId: 'all',
+  statsRange: 'week', // week | month | year
   remoteDecks: [],
   libraryCategory: 'Tất cả',
   libraryQuery: '',
@@ -390,11 +391,15 @@ function buildBrowseHtml() {
   `;
 }
 
+function formatMinutesLabel(mins) {
+  if (mins < 60) return `${mins} phút`;
+  return `${Math.floor(mins / 60)}g ${mins % 60}p`;
+}
+
 function buildStatsHtml() {
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
   const startMs = startOfDay.getTime();
   const todayLogs = state.logs.filter(l => l.reviewedAt >= startMs);
-  const minsToday = Math.round(todayLogs.reduce((s, l) => s + (l.durationMs || 0), 0) / 60_000);
 
   const daySet = new Set(state.logs.map(l => new Date(l.reviewedAt).toDateString()));
   let streak = 0;
@@ -405,14 +410,81 @@ function buildStatsHtml() {
     cursor.setDate(cursor.getDate() - 1);
   }
 
-  const last7 = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
-    const s = d.getTime(), e = s + 86_400_000;
-    const count = state.logs.filter(l => l.reviewedAt >= s && l.reviewedAt < e).length;
-    last7.push({ label: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()], count });
+  const retention = state.logs.length
+    ? Math.round((state.logs.filter(l => l.rating !== Rating.AGAIN).length * 100) / state.logs.length)
+    : 100;
+
+  let series = [];
+  let periodTitle = '7 ngày qua';
+  let chartTitle = 'Nhịp độ học 7 ngày';
+  let labelStep = 1;
+  let showVals = true;
+
+  if (state.statsRange === 'week') {
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
+      const s = d.getTime(), e = s + 86_400_000;
+      const dl = state.logs.filter(l => l.reviewedAt >= s && l.reviewedAt < e);
+      series.push({
+        label: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()],
+        count: dl.length,
+        mins: Math.round(dl.reduce((sum, x) => sum + (x.durationMs || 0), 0) / 60_000)
+      });
+    }
+  } else if (state.statsRange === 'month') {
+    periodTitle = '30 ngày qua';
+    chartTitle = 'Lịch nhiệt & nhịp độ 30 ngày';
+    labelStep = 5;
+    showVals = false;
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
+      const s = d.getTime(), e = s + 86_400_000;
+      const dl = state.logs.filter(l => l.reviewedAt >= s && l.reviewedAt < e);
+      series.push({
+        label: `${d.getDate()}`,
+        count: dl.length,
+        mins: Math.round(dl.reduce((sum, x) => sum + (x.durationMs || 0), 0) / 60_000)
+      });
+    }
+  } else {
+    periodTitle = '12 tháng qua';
+    chartTitle = 'Tổng quan 12 tháng';
+    const now = new Date();
+    for (let i = 11; i >= 0; i--) {
+      const ms = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const me = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+      const ml = state.logs.filter(l => l.reviewedAt >= ms.getTime() && l.reviewedAt < me.getTime());
+      series.push({
+        label: `T${ms.getMonth() + 1}`,
+        count: ml.length,
+        mins: Math.round(ml.reduce((sum, x) => sum + (x.durationMs || 0), 0) / 60_000)
+      });
+    }
   }
-  const max7 = Math.max(1, ...last7.map(x => x.count));
+
+  const periodReviews = series.reduce((s, x) => s + x.count, 0);
+  const periodMins = series.reduce((s, x) => s + x.mins, 0);
+  const maxVal = Math.max(1, ...series.map(x => x.count));
+
+  // Forest-style Topic / Deck Distribution
+  const cardToDeck = new Map(state.cards.map(c => [c.id, c.deckId]));
+  const deckMap = new Map(state.decks.map(d => [d.id, d.name]));
+  const deckCounts = new Map();
+  for (const l of state.logs) {
+    const name = deckMap.get(cardToDeck.get(l.cardId)) || 'Khác';
+    deckCounts.set(name, (deckCounts.get(name) || 0) + 1);
+  }
+  const topicColors = ['var(--green)', 'var(--blue)', 'var(--orange)', 'var(--cyan)', '#a855f7'];
+  const totalLogs = Math.max(1, state.logs.length);
+  const topTopics = Array.from(deckCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, count], idx) => ({
+      name,
+      count,
+      pct: Math.max(1, Math.round((count * 100) / totalLogs)),
+      color: topicColors[idx % topicColors.length]
+    }));
 
   const newC = state.cards.filter(c => c.state === CardState.NEW).length;
   const learnC = state.cards.filter(c => c.state === CardState.LEARNING || c.state === CardState.RELEARNING).length;
@@ -420,32 +492,72 @@ function buildStatsHtml() {
   const matureC = state.cards.filter(c => c.state === CardState.REVIEW && c.scheduledDays >= 21).length;
   const total = Math.max(1, newC + learnC + youngC + matureC);
 
+  const heatmapHtml = state.statsRange === 'month' ? `
+    <div class="heatmap-grid">
+      ${series.map(d => {
+        const alpha = d.count ? Math.max(0.22, Math.min(1, d.count / maxVal)) : 0;
+        const bg = d.count ? `rgba(34, 197, 94, ${alpha.toFixed(2)})` : 'var(--surface-2)';
+        const col = alpha > 0.55 ? '#fff' : 'var(--muted)';
+        return `<div class="heat-cell" style="background:${bg};color:${col};" title="${d.count} thẻ">${d.label}</div>`;
+      }).join('')}
+    </div>
+  ` : '';
+
   return `
+    <div class="segmented three" style="margin-bottom:12px;">
+      <button class="${state.statsRange === 'week' ? 'active' : ''}" data-stats-range="week">7 ngày</button>
+      <button class="${state.statsRange === 'month' ? 'active' : ''}" data-stats-range="month">1 tháng</button>
+      <button class="${state.statsRange === 'year' ? 'active' : ''}" data-stats-range="year">1 năm</button>
+    </div>
+
     <div class="stat-grid">
       <div class="card" style="margin:0;">
-        <div class="deck-sub">Đã ôn hôm nay</div>
-        <div class="stat-val" style="color:var(--green);">${todayLogs.length}</div>
-        <div class="deck-sub">${minsToday} phút</div>
+        <div class="deck-sub">${periodTitle}</div>
+        <div class="stat-val" style="color:var(--green);">${periodReviews} thẻ</div>
+        <div class="deck-sub">Tập trung: ${formatMinutesLabel(periodMins)}</div>
       </div>
       <div class="card" style="margin:0;">
-        <div class="deck-sub">Chuỗi ngày (Streak)</div>
+        <div class="deck-sub">Chuỗi & Trí nhớ</div>
         <div class="stat-val" style="color:var(--orange);">${streak} ngày</div>
-        <div class="deck-sub">Tổng ${state.cards.length} thẻ</div>
+        <div class="deck-sub">Tỷ lệ nhớ: ${retention}%</div>
       </div>
     </div>
 
     <div class="card">
-      <div style="font-weight:600;margin-bottom:6px;">7 ngày gần nhất</div>
-      <div class="bar-chart">
-        ${last7.map(d => `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="font-weight:600;">${chartTitle}</div>
+        <span class="deck-sub">Hôm nay: ${todayLogs.length}</span>
+      </div>
+      ${heatmapHtml}
+      <div class="bar-chart" style="gap:${series.length > 15 ? '2px' : '6px'};">
+        ${series.map((d, idx) => {
+          const isLast = idx === series.length - 1;
+          const barBg = !d.count ? 'var(--surface-2)' : (isLast ? 'var(--green)' : 'var(--primary)');
+          return `
           <div class="bar-col">
-            <span style="font-size:11px;color:var(--muted);">${d.count || ''}</span>
-            <div class="bar-fill" style="height:${Math.max(5, Math.round((d.count / max7) * 78))}px;opacity:${d.count ? 1 : 0.2};"></div>
-            <span style="font-size:11px;color:var(--muted);">${d.label}</span>
-          </div>
-        `).join('')}
+            ${showVals ? `<span style="font-size:10px;color:var(--muted);">${d.count || ''}</span>` : ''}
+            <div class="bar-fill" style="width:${series.length > 15 ? '85%' : '56%'};height:${Math.max(5, Math.round((d.count / maxVal) * 78))}px;background:${barBg};"></div>
+            <span style="font-size:10px;color:var(--muted);">${(idx % labelStep === 0 || isLast) ? d.label : ''}</span>
+          </div>`;
+        }).join('')}
       </div>
     </div>
+
+    ${topTopics.length ? `
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:10px;">Phân bố theo chủ đề</div>
+      ${topTopics.map(t => `
+        <div style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:13px;">
+            <span style="font-weight:500;">${escapeHtml(t.name)}</span>
+            <b style="color:${t.color};">${t.count} lượt (${t.pct}%)</b>
+          </div>
+          <div class="topic-bar-track">
+            <div class="topic-bar-fill" style="width:${t.pct}%;background:${t.color};"></div>
+          </div>
+        </div>
+      `).join('')}
+    </div>` : ''}
 
     <div class="card">
       <div style="font-weight:600;">Phân bố trạng thái thẻ</div>
@@ -985,6 +1097,10 @@ function bindMainEvents() {
       showToast('Đã xóa thẻ');
       render();
     };
+  });
+
+  document.querySelectorAll('[data-stats-range]').forEach(btn => {
+    btn.onclick = () => { state.statsRange = btn.dataset.statsRange; render(); };
   });
 
   document.querySelectorAll('[data-theme-set]').forEach(btn => {
