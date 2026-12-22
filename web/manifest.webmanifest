@@ -1,0 +1,18 @@
+{
+  "name": "FlipMe — Flashcard SRS",
+  "short_name": "FlipMe",
+  "description": "Offline-first FSRS-5 Flashcard App for iOS, Android & Web",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0B1120",
+  "theme_color": "#0B1120",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
