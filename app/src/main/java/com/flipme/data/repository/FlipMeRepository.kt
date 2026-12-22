@@ -341,6 +341,42 @@ class FlipMeRepository @Inject constructor(
         return null
     }
 
+    suspend fun getStudyCardsForQuiz(deckId: Long, limit: Int = 20): List<StudyCard> {
+        val allDecks = deckDao.getAll()
+        val subtreeIds = collectSubtreeIds(deckId, allDecks)
+        val cards = cardDao.getAll()
+            .filter { it.deckId in subtreeIds && it.queue != CardQueue.SUSPENDED.value }
+            .shuffled()
+            .take(limit)
+        return cards.mapNotNull { toStudyCard(it, allDecks) }
+    }
+
+    suspend fun getAllQuizDistractors(excludeAnswer: String, deckId: Long, count: Int = 3): List<String> {
+        val allDecks = deckDao.getAll()
+        val subtreeIds = collectSubtreeIds(deckId, allDecks)
+        val cards = cardDao.getAll()
+        val sameDeckAnswers = cards
+            .filter { it.deckId in subtreeIds }
+            .mapNotNull { toStudyCard(it, allDecks)?.answer?.trim() }
+            .filter { it.isNotBlank() && !it.equals(excludeAnswer.trim(), ignoreCase = true) }
+            .distinct()
+            .shuffled()
+
+        if (sameDeckAnswers.size >= count) return sameDeckAnswers.take(count)
+
+        val fallbackAnswers = cards
+            .mapNotNull { toStudyCard(it, allDecks)?.answer?.trim() }
+            .filter {
+                it.isNotBlank() &&
+                    !it.equals(excludeAnswer.trim(), ignoreCase = true) &&
+                    it !in sameDeckAnswers
+            }
+            .distinct()
+            .shuffled()
+
+        return (sameDeckAnswers + fallbackAnswers).take(count)
+    }
+
     suspend fun getDeckDueCounts(deckId: Long, nowMillis: Long = System.currentTimeMillis()): Triple<Int, Int, Int> {
         val allDecks = deckDao.getAll()
         val subtreeIds = collectSubtreeIds(deckId, allDecks)

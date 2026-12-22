@@ -1,5 +1,6 @@
 package com.flipme.ui.reviewer
 
+import android.speech.tts.TextToSpeech
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -44,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +57,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import java.util.Locale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -79,7 +84,29 @@ fun ReviewerScreen(
     viewModel: ReviewerViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
+
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) tts = engine
+        }
+        onDispose {
+            engine.stop()
+            engine.shutdown()
+        }
+    }
+
+    fun speakText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        tts?.let {
+            it.language = detectTtsLocale(clean)
+            it.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "flipme_review_tts")
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -113,6 +140,14 @@ fun ReviewerScreen(
                     }
                 },
                 actions = {
+                    state.currentCard?.let { card ->
+                        IconButton(onClick = {
+                            val toRead = if (state.isFlipped) card.answer else card.question
+                            speakText(toRead)
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Đọc phát âm")
+                        }
+                    }
                     IconButton(
                         onClick = { viewModel.undoLastReview() },
                         enabled = state.canUndo
@@ -331,6 +366,17 @@ fun ReviewerScreen(
             }
         }
     }
+}
+
+internal fun detectTtsLocale(text: String): Locale {
+    val hasJapanese = text.any { ch ->
+        ch in '\u3040'..'\u30FF' || ch in '\u4E00'..'\u9FAF'
+    }
+    if (hasJapanese) return Locale.JAPANESE
+
+    val vietChars = "ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ"
+    val hasVietnamese = text.lowercase().any { it in vietChars }
+    return if (hasVietnamese) Locale("vi", "VN") else Locale.US
 }
 
 private fun buildCardAnnotatedText(

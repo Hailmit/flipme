@@ -47,7 +47,14 @@ const state = {
   collapsedDeckIds: new Set(),
   sheet: null,
   sheetDeckId: null,
-  csvTargetDeckId: null
+  csvTargetDeckId: null,
+  quizDeckId: null,
+  quizDeckName: '',
+  quizQuestions: [],
+  quizIndex: 0,
+  quizSelected: null,
+  quizCorrect: 0,
+  quizFinished: false
 };
 
 const appEl = document.getElementById('app');
@@ -63,6 +70,166 @@ function showToast(msg) {
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+}
+
+function detectSpeechLang(text) {
+  const s = text || '';
+  if (/[\u3040-\u30FF\u4E00-\u9FFF]/.test(s)) return 'ja-JP';
+  if (/[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i.test(s)) return 'vi-VN';
+  return 'en-US';
+}
+
+function stripClozeForSpeech(text) {
+  return String(text || '')
+    .replace(/\{\{c\d+::([\s\S]+?)(?:::[\s\S]+?)?\}\}/g, '$1')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stopSpeech() {
+  if ('speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch {}
+  }
+}
+
+let cachedVoices = [];
+if ('speechSynthesis' in window) {
+  const loadVoices = () => {
+    try { cachedVoices = window.speechSynthesis.getVoices() || []; } catch {}
+  };
+  loadVoices();
+  window.speechSynthesis.onvoiceschanged = loadVoices;
+}
+
+function pickBestVoice(lang) {
+  const voices = (window.speechSynthesis?.getVoices?.() || []).length
+    ? window.speechSynthesis.getVoices()
+    : cachedVoices;
+  if (!voices.length) return { voice: null, hasVoiceList: false };
+  const prefix = lang.slice(0, 2).toLowerCase();
+  const candidates = voices.filter(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith(prefix));
+  if (!candidates.length) return { voice: null, hasVoiceList: true };
+  const score = (v) => {
+    const n = (v.name || '').toLowerCase();
+    let s = 0;
+    if (n.includes('natural') || n.includes('online')) s += 40;
+    if (n.includes('google')) s += 30;
+    if (n.includes('enhanced') || n.includes('premium') || n.includes('linh') || n.includes('hoaimy') || n.includes('namminh')) s += 25;
+    if ((v.lang || '').toLowerCase().replace('_', '-') === lang.toLowerCase()) s += 10;
+    return s;
+  };
+  candidates.sort((a, b) => score(b) - score(a));
+  return { voice: candidates[0], hasVoiceList: true };
+}
+
+function speakText(text) {
+  if (!('speechSynthesis' in window)) {
+    showToast('Trình duyệt không hỗ trợ đọc văn bản');
+    return;
+  }
+  const clean = stripClozeForSpeech(text);
+  if (!clean) return;
+  try {
+    window.speechSynthesis.cancel();
+    const lang = detectSpeechLang(clean);
+    const { voice, hasVoiceList } = pickBestVoice(lang);
+    if (lang === 'vi-VN' && hasVoiceList && !voice) {
+      showToast('Trình duyệt này chưa có giọng Tiếng Việt — dùng Edge / Android / iOS sẽ đọc tự nhiên hơn');
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.rate = lang === 'vi-VN' ? 1.0 : 0.95;
+    window.speechSynthesis.speak(u);
+  } catch {
+    showToast('Không thể phát âm trên thiết bị này');
+  }
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function extractCardQA(card, note) {
+  if (note.noteType === 'cloze') {
+    const activeNum = card.templateOrdinal + 1;
+    const re = /\{\{c(\d+)::([\s\S]+?)(?:::([\s\S]+?))?\}\}/g;
+    let answer = '';
+    const prompt = (note.front || '').replace(re, (_, n, ans, hint) => {
+      if (Number(n) === activeNum) {
+        if (!answer) answer = ans.trim();
+        return hint && hint.trim() ? `[${hint.trim()}]` : '[...]';
+      }
+      return ans;
+    });
+    return { prompt: prompt.trim(), answer: (answer || note.back || '').trim(), speakText: stripClozeForSpeech(note.front) };
+  }
+  const isReversed = card.templateOrdinal === 1;
+  const prompt = (isReversed ? note.back : note.front || '').trim();
+  const answer = (isReversed ? note.front : note.back || '').trim();
+  return { prompt, answer, speakText: prompt };
+}
+
+function startQuiz(deckId) {
+  stopSpeech();
+  const deck = state.decks.find(d => d.id === deckId);
+  const ids = collectSubtreeDeckIds(deckId);
+  const noteMap = new Map(state.notes.map(n => [n.id, n]));
+  const deckCards = state.cards.filter(c => ids.has(c.deckId) && noteMap.has(c.noteId));
+  const qaPool = deckCards.map(c => extractCardQA(c, noteMap.get(c.noteId))).filter(q => q.prompt && q.answer);
+
+  if (qaPool.length < 2) {
+    showToast('Cần ít nhất 2 thẻ có đáp án để làm Trắc nghiệm nhanh');
+    return;
+  }
+
+  const sameDeckAnswers = Array.from(new Set(qaPool.map(q => q.answer)));
+  const globalAnswers = Array.from(new Set(
+    state.cards
+      .filter(c => noteMap.has(c.noteId))
+      .map(c => extractCardQA(c, noteMap.get(c.noteId)).answer)
+      .filter(Boolean)
+  ));
+
+  const picked = shuffleArray(qaPool).slice(0, 20);
+  const questions = picked.map(q => {
+    const distractors = [];
+    for (const cand of shuffleArray(sameDeckAnswers)) {
+      if (cand !== q.answer && !distractors.includes(cand)) distractors.push(cand);
+      if (distractors.length === 3) break;
+    }
+    if (distractors.length < 3) {
+      for (const cand of shuffleArray(globalAnswers)) {
+        if (cand !== q.answer && !distractors.includes(cand)) distractors.push(cand);
+        if (distractors.length === 3) break;
+      }
+    }
+    const options = shuffleArray([q.answer, ...distractors]);
+    return {
+      prompt: q.prompt,
+      answer: q.answer,
+      speakText: q.speakText,
+      options,
+      correctIndex: options.indexOf(q.answer)
+    };
+  });
+
+  state.quizDeckId = deckId;
+  state.quizDeckName = deck?.name || 'Trắc nghiệm';
+  state.quizQuestions = questions;
+  state.quizIndex = 0;
+  state.quizSelected = null;
+  state.quizCorrect = 0;
+  state.quizFinished = false;
+  state.overlay = 'quiz';
+  render();
 }
 
 function applyTheme() {
@@ -283,6 +450,7 @@ async function downloadRemoteDeck(item) {
 
 function render() {
   if (state.overlay === 'reviewer') return renderReviewer();
+  if (state.overlay === 'quiz') return renderQuiz();
   if (state.overlay === 'editor') return renderEditor();
   if (state.overlay === 'library') return renderLibrary();
   if (state.overlay === 'guide') return renderGuide();
@@ -387,7 +555,7 @@ function buildDecksHtml() {
     const hasChildren = parentIdsWithChildren.has(deck.id);
     const isCollapsed = state.collapsedDeckIds.has(deck.id);
     return `
-    <div class="card deck-row" style="margin-left:${depth * 14}px;padding-left:${hasChildren ? '6px' : '16px'};" data-study="${deck.id}">
+    <div class="card deck-row" style="margin-left:${depth * 14}px;padding-left:${hasChildren ? '6px' : '16px'};" ${hasChildren ? `data-toggle-collapse="${deck.id}"` : `data-study="${deck.id}"`}>
       ${hasChildren ? `<button class="icon-btn muted" data-toggle-collapse="${deck.id}" style="width:32px;height:32px;transform:rotate(${isCollapsed ? '0deg' : '90deg'});transition:transform 0.15s;">${Icons.chevronRight(20)}</button>` : ''}
       <div style="flex:1;min-width:0;">
         <div class="deck-name">${escapeHtml(deck.name)}</div>
@@ -774,12 +942,22 @@ function buildSheetHtml() {
   if (state.sheet === 'deckMenu') {
     const deck = state.decks.find(d => d.id === state.sheetDeckId);
     if (!deck) return '';
+    const hasChildren = state.decks.some(d => d.parentId === deck.id);
     return `
       <div class="sheet-backdrop" id="sheetBackdrop">
         <div class="sheet">
           <div class="sheet-handle"></div>
           <h3>${escapeHtml(deck.name)}</h3>
           <div class="list-group">
+            ${hasChildren ? `
+            <div class="list-row" id="dmStudyAll">
+              <span class="list-row-ico">${Icons.play(20)}</span>
+              <div class="list-row-body"><div class="list-row-title">Học trộn tất cả nhóm con</div></div>
+            </div>` : ''}
+            <div class="list-row" id="dmStartQuiz">
+              <span class="list-row-ico">${Icons.quiz(20)}</span>
+              <div class="list-row-body"><div class="list-row-title">Trắc nghiệm nhanh (A/B/C/D)</div></div>
+            </div>
             <div class="list-row" id="dmAddCard">
               <span class="list-row-ico">${Icons.noteAdd(20)}</span>
               <div class="list-row-body"><div class="list-row-title">Thêm thẻ vào bộ này</div></div>
@@ -893,6 +1071,7 @@ function renderReviewer() {
           </div>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn" id="btnSpeak" title="Đọc phát âm (TTS)">${Icons.volumeUp(20)}</button>
           <button class="icon-btn" id="btnUndo" ${state.undoStack.length ? '' : 'disabled'} title="Hoàn tác">${Icons.undo(20)}</button>
           <button class="icon-btn" id="btnSuspend" title="Tạm ngưng">${Icons.pause(20)}</button>
         </div>
@@ -933,19 +1112,124 @@ function renderReviewer() {
       </div>
     </div>`;
 
-  document.getElementById('btnBack').onclick = () => { state.overlay = null; render(); };
-  document.getElementById('btnUndo').onclick = handleUndo;
+  document.getElementById('btnBack').onclick = () => { stopSpeech(); state.overlay = null; render(); };
+  document.getElementById('btnSpeak').onclick = () => {
+    const rawText = state.isFlipped
+      ? (isCloze ? note.front : (isReversed ? note.front : note.back))
+      : (isCloze ? note.front : (isReversed ? note.back : note.front));
+    speakText(rawText);
+  };
+  document.getElementById('btnUndo').onclick = () => { stopSpeech(); handleUndo(); };
   document.getElementById('btnSuspend').onclick = async () => {
+    stopSpeech();
     await updateCard({ ...card, queue: CardQueue.SUSPENDED });
     await refreshData();
     showToast('Đã tạm ngưng thẻ');
     loadNextStudyCard();
   };
-  const flip = () => { state.isFlipped = !state.isFlipped; state.hasRevealed = true; render(); };
+  const flip = () => { stopSpeech(); state.isFlipped = !state.isFlipped; state.hasRevealed = true; render(); };
   document.getElementById('flipScene').onclick = flip;
   document.getElementById('btnFlip')?.addEventListener('click', flip);
   document.querySelectorAll('[data-rate]').forEach(btn => {
-    btn.onclick = () => submitRating(Number(btn.dataset.rate));
+    btn.onclick = () => { stopSpeech(); submitRating(Number(btn.dataset.rate)); };
+  });
+}
+
+function renderQuiz() {
+  const total = state.quizQuestions.length;
+  if (state.quizFinished || !total) {
+    const pct = total ? Math.round((state.quizCorrect / total) * 100) : 0;
+    appEl.innerHTML = `
+      <div class="screen">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+            <h1>${escapeHtml(state.quizDeckName)}</h1>
+          </div>
+        </header>
+        <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;">
+          <div style="color:${pct >= 70 ? 'var(--green)' : 'var(--orange)'};">${Icons.checkCircle(64)}</div>
+          <h2 style="margin:14px 0 6px;">Kết quả Trắc nghiệm</h2>
+          <div style="font-size:34px;font-weight:800;color:var(--primary);margin:6px 0;">${state.quizCorrect} / ${total} (${pct}%)</div>
+          <p style="color:var(--muted);margin:0 0 24px;font-size:14px;">Chế độ Trắc nghiệm nhanh không ảnh hưởng lịch ôn FSRS-5.</p>
+          <div style="display:flex;gap:10px;width:100%;max-width:320px;">
+            <button class="btn outline" style="flex:1;" id="btnQuizBack">Quay về</button>
+            <button class="btn" style="flex:1;" id="btnQuizRetry">Làm lại</button>
+          </div>
+        </div>
+      </div>`;
+    document.getElementById('btnBack').onclick = () => { stopSpeech(); state.overlay = null; render(); };
+    document.getElementById('btnQuizBack').onclick = () => { stopSpeech(); state.overlay = null; render(); };
+    document.getElementById('btnQuizRetry').onclick = () => startQuiz(state.quizDeckId);
+    return;
+  }
+
+  const q = state.quizQuestions[state.quizIndex];
+  const pct = Math.round(((state.quizIndex + (state.quizSelected !== null ? 1 : 0)) / total) * 100);
+  const letters = ['A', 'B', 'C', 'D'];
+  const answered = state.quizSelected !== null;
+
+  appEl.innerHTML = `
+    <div class="screen">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnBack">${Icons.back(22)}</button>
+          <h1>${escapeHtml(state.quizDeckName)}</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="pill green" style="margin-right:4px;">${state.quizCorrect}/${total}</span>
+          <button class="icon-btn" id="btnQuizSpeak" title="Đọc phát âm (TTS)">${Icons.volumeUp(20)}</button>
+        </div>
+      </header>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+      <main class="content" style="display:flex;flex-direction:column;gap:14px;padding-bottom:28px;">
+        <div class="deck-sub">Câu ${state.quizIndex + 1} / ${total}</div>
+        <div class="quiz-question-card">
+          <span class="face-badge">CÂU HỎI</span>
+          <div class="quiz-question-text">${escapeHtml(q.prompt)}</div>
+        </div>
+        <div class="quiz-options">
+          ${q.options.map((opt, idx) => {
+            let cls = 'quiz-option';
+            if (answered) {
+              if (idx === q.correctIndex) cls += ' correct';
+              else if (idx === state.quizSelected) cls += ' wrong';
+            }
+            return `
+              <button class="${cls}" data-quiz-opt="${idx}" ${answered ? 'disabled' : ''}>
+                <span class="quiz-letter">${letters[idx] || idx + 1}</span>
+                <span style="flex:1;line-height:1.4;">${escapeHtml(opt)}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        ${answered ? `
+          <button class="btn full" id="btnQuizNext" style="margin-top:auto;">
+            ${state.quizIndex + 1 < total ? 'Câu tiếp theo' : 'Xem kết quả'}
+          </button>
+        ` : ''}
+      </main>
+    </div>`;
+
+  document.getElementById('btnBack').onclick = () => { stopSpeech(); state.overlay = null; render(); };
+  document.getElementById('btnQuizSpeak').onclick = () => speakText(q.speakText || q.prompt);
+  document.querySelectorAll('[data-quiz-opt]').forEach(btn => {
+    btn.onclick = () => {
+      if (state.quizSelected !== null) return;
+      const idx = Number(btn.dataset.quizOpt);
+      state.quizSelected = idx;
+      if (idx === q.correctIndex) state.quizCorrect++;
+      render();
+    };
+  });
+  document.getElementById('btnQuizNext')?.addEventListener('click', () => {
+    stopSpeech();
+    if (state.quizIndex + 1 < total) {
+      state.quizIndex++;
+      state.quizSelected = null;
+    } else {
+      state.quizFinished = true;
+    }
+    render();
   });
 }
 
@@ -1158,6 +1442,7 @@ function bindMainEvents() {
 
   document.querySelectorAll('[data-toggle-collapse]').forEach(btn => {
     btn.onclick = (e) => {
+      if (e.target.closest('[data-deck-menu]')) return;
       e.stopPropagation();
       const id = Number(btn.dataset.toggleCollapse);
       if (state.collapsedDeckIds.has(id)) state.collapsedDeckIds.delete(id);
@@ -1268,6 +1553,16 @@ function bindSheetEvents() {
     render();
   });
 
+  document.getElementById('dmStudyAll')?.addEventListener('click', () => {
+    const id = state.sheetDeckId;
+    state.sheet = null;
+    startStudy(id);
+  });
+  document.getElementById('dmStartQuiz')?.addEventListener('click', () => {
+    const id = state.sheetDeckId;
+    state.sheet = null;
+    startQuiz(id);
+  });
   document.getElementById('dmAddCard')?.addEventListener('click', () => {
     state.editNoteId = null; state.editDeckId = state.sheetDeckId; state.sheet = null; state.overlay = 'editor'; render();
   });

@@ -2,6 +2,14 @@
 
 Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
 
+## [0.7.0] - 2026-12-22
+### Added
+- **Phát âm tự động (Text-to-Speech / TTS):** Thêm nút loa `🔊` ngay trên thanh tiêu đề màn hình Học thẻ & Trắc nghiệm (cả Android & Web/iOS PWA), hoạt động 100% offline và tự nhận diện ngôn ngữ **Tiếng Nhật (JA) / Tiếng Việt (VI) / Tiếng Anh (EN)**.
+- **Chế độ Trắc nghiệm nhanh (Quick Quiz A/B/C/D):** Mở từ menu `⋮` của bất kỳ bộ thẻ nào (*"Trắc nghiệm nhanh (A/B/C/D)"*), tự trộn tối đa 20 thẻ + sinh 3 đáp án nhiễu từ các thẻ khác, báo Đúng/Sai tức thì (Xanh/Đỏ) kèm tổng kết điểm mà không ảnh hưởng lịch ôn FSRS-5.
+
+### Changed
+- **UX cây bộ thẻ trực quan hơn:** Nhấn vào thanh bộ thẻ cha (có nhóm con) sẽ chỉ **đóng / mở danh sách nhóm con** thay vì nhảy thẳng vào học; nhấn vào từng nhóm con mới mở màn hình học (vẫn giữ tùy chọn *"Học trộn tất cả nhóm con"* trong menu `⋮` trên cả Android & Web/iOS PWA).
+
 ## [0.6.8] - 2026-12-22
 ### Added
 - **Mục tiêu học mỗi ngày dạng thanh trượt (Daily Goal Slider):** Thay thế bộ đếm tổng *"Cần học hôm nay"* bằng thẻ tiến độ **`Mục tiêu hôm nay: X / Y thẻ`** có thanh tiến độ mượt (tự chuyển xanh khi đạt mục tiêu), cho phép kéo thanh trượt `5 → 100` (bước nhảy `5`) hoặc chọn nhanh `10 / 20 / 30 / 50` trên cả Android và Web/iOS PWA.

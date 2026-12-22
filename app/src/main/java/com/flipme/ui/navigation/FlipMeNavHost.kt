@@ -29,6 +29,7 @@ import com.flipme.ui.decks.DeckListScreen
 import com.flipme.ui.editor.NoteEditorScreen
 import com.flipme.ui.guide.GuideScreen
 import com.flipme.ui.library.GitHubLibraryScreen
+import com.flipme.ui.quiz.QuizScreen
 import com.flipme.ui.reviewer.ReviewerScreen
 import com.flipme.ui.settings.SettingsScreen
 import com.flipme.ui.stats.StatsScreen
@@ -41,9 +42,11 @@ object Routes {
     const val GUIDE = "guide"
     const val LIBRARY = "library"
     const val REVIEWER = "reviewer/{deckId}"
+    const val QUIZ = "quiz/{deckId}"
     const val EDITOR = "editor?deckId={deckId}&noteId={noteId}"
 
     fun reviewer(deckId: Long) = "reviewer/$deckId"
+    fun quiz(deckId: Long) = "quiz/$deckId"
     fun editor(deckId: Long = -1L, noteId: Long = -1L) = "editor?deckId=$deckId&noteId=$noteId"
 }
 
@@ -103,6 +106,7 @@ fun FlipMeAppScaffold() {
             composable(Routes.DECKS) {
                 DeckListScreen(
                     onOpenDeck = { deckId -> navController.navigate(Routes.reviewer(deckId)) },
+                    onStartQuiz = { deckId -> navController.navigate(Routes.quiz(deckId)) },
                     onAddCard = { deckId -> navController.navigate(Routes.editor(deckId = deckId)) },
                     onOpenLibrary = { navController.navigate(Routes.LIBRARY) },
                     onOpenGuide = { navController.navigate(Routes.GUIDE) }
@@ -143,6 +147,14 @@ fun FlipMeAppScaffold() {
                     onEditNote = { noteId, deckId ->
                         navController.navigate(Routes.editor(deckId = deckId, noteId = noteId))
                     }
+                )
+            }
+            composable(
+                route = Routes.QUIZ,
+                arguments = listOf(navArgument("deckId") { type = NavType.LongType })
+            ) {
+                QuizScreen(
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(

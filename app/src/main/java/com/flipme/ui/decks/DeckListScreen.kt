@@ -83,6 +83,7 @@ import com.flipme.ui.theme.FlipMeColors
 @Composable
 fun DeckListScreen(
     onOpenDeck: (Long) -> Unit,
+    onStartQuiz: (Long) -> Unit,
     onAddCard: (Long) -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenGuide: () -> Unit,
@@ -282,7 +283,19 @@ fun DeckListScreen(
                                     collapsedDeckIds + item.deck.id
                                 }
                             },
-                            onClick = { onOpenDeck(item.deck.id) },
+                            onClick = {
+                                if (hasChildren) {
+                                    collapsedDeckIds = if (isCollapsed) {
+                                        collapsedDeckIds - item.deck.id
+                                    } else {
+                                        collapsedDeckIds + item.deck.id
+                                    }
+                                } else {
+                                    onOpenDeck(item.deck.id)
+                                }
+                            },
+                            onStudyAllSubdecks = { onOpenDeck(item.deck.id) },
+                            onStartQuiz = { onStartQuiz(item.deck.id) },
                             onAddCard = { onAddCard(item.deck.id) },
                             onImportCsv = {
                                 csvImportTargetDeckId = item.deck.id
@@ -562,6 +575,8 @@ private fun DeckRowCard(
     isCollapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onClick: () -> Unit,
+    onStudyAllSubdecks: () -> Unit,
+    onStartQuiz: () -> Unit,
     onAddCard: () -> Unit,
     onImportCsv: () -> Unit,
     onExportCsv: () -> Unit,
@@ -633,6 +648,22 @@ private fun DeckRowCard(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
+                    if (hasChildren) {
+                        DropdownMenuItem(
+                            text = { Text("Học trộn tất cả nhóm con") },
+                            onClick = {
+                                menuExpanded = false
+                                onStudyAllSubdecks()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Trắc nghiệm nhanh (A/B/C/D)") },
+                        onClick = {
+                            menuExpanded = false
+                            onStartQuiz()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Thêm thẻ vào bộ này") },
                         onClick = {
