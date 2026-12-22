@@ -98,9 +98,11 @@ class GitHubService @Inject constructor(
             }
         }
 
-        // 3. Merge catalog metadata with every .csv / .apkg file found in decks/
+        // 3. Merge catalog metadata with every .csv / .tsv / .txt / .apkg file found in decks/
+        val supportedExts = setOf("csv", "tsv", "txt", "apkg")
         val deckFiles = files.filter { file ->
-            file.name.endsWith(".csv", ignoreCase = true) || file.name.endsWith(".apkg", ignoreCase = true)
+            val ext = file.name.substringAfterLast('.', "").lowercase()
+            ext in supportedExts && !file.name.equals("readme.txt", ignoreCase = true)
         }
 
         deckFiles.map { file ->

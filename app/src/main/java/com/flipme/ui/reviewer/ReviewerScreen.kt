@@ -3,6 +3,7 @@ package com.flipme.ui.reviewer
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -194,118 +196,135 @@ fun ReviewerScreen(
                 )
                 val showingBack = rotation > 90f
 
+                val totalRemaining = (state.newRemaining + state.learningRemaining + state.reviewRemaining).coerceAtLeast(1)
+                val sessionProgress = (state.reviewedInSession.toFloat() / (state.reviewedInSession + totalRemaining).toFloat()).coerceIn(0f, 1f)
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = studyCard.deckName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Card(
+                    LinearProgressIndicator(
+                        progress = { sessionProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            .graphicsLayer {
-                                rotationY = rotation
-                                cameraDistance = 12f * density
-                            }
-                            .clickable { viewModel.flipCard() },
-                        shape = RoundedCornerShape(20.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            .height(3.dp),
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
-                        if (!showingBack) {
-                            val frontStyled = buildCardAnnotatedText(
-                                studyCard = studyCard,
-                                isFront = true,
-                                highlightColor = FlipMeColors.NewBlue
-                            )
-                            FlashcardFace(
-                                badge = if (studyCard.isClozeCard) "CLOZE • C${studyCard.clozeNumber}" else "MẶT TRƯỚC",
-                                badgeColor = MaterialTheme.colorScheme.primary,
-                                styledText = frontStyled,
-                                imageModel = viewModel.mediaStorage.resolveImageModel(studyCard.questionImage),
-                                tags = emptyList(),
-                                footerHint = "Chạm vào thẻ để lật xem đáp án"
-                            )
-                        } else {
-                            val backStyled = buildCardAnnotatedText(
-                                studyCard = studyCard,
-                                isFront = false,
-                                highlightColor = FlipMeColors.ReviewGreen
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer { rotationY = 180f }
-                            ) {
-                                FlashcardFace(
-                                    badge = "ĐÁP ÁN",
-                                    badgeColor = FlipMeColors.ReviewGreen,
-                                    styledText = backStyled,
-                                    imageModel = viewModel.mediaStorage.resolveImageModel(studyCard.answerImage),
-                                    tags = studyCard.note.tags,
-                                    footerHint = "Chạm vào thẻ để lật lại câu hỏi"
-                                )
-                            }
-                        }
-                    }
+                        Text(
+                            text = studyCard.deckName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    if (!state.hasRevealedAnswer) {
-                        Button(
-                            onClick = { viewModel.flipCard() },
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(56.dp),
-                            shape = RoundedCornerShape(14.dp)
+                                .weight(1f)
+                                .graphicsLayer {
+                                    rotationY = rotation
+                                    cameraDistance = 12f * density
+                                }
+                                .clickable { viewModel.flipCard() },
+                            shape = RoundedCornerShape(24.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
-                            Text(
-                                text = "Lật thẻ",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (!showingBack) {
+                                val frontStyled = buildCardAnnotatedText(
+                                    studyCard = studyCard,
+                                    isFront = true,
+                                    highlightColor = FlipMeColors.NewBlue
+                                )
+                                FlashcardFace(
+                                    badge = if (studyCard.isClozeCard) "CLOZE • C${studyCard.clozeNumber}" else "MẶT TRƯỚC",
+                                    badgeColor = MaterialTheme.colorScheme.primary,
+                                    styledText = frontStyled,
+                                    imageModel = viewModel.mediaStorage.resolveImageModel(studyCard.questionImage),
+                                    tags = emptyList(),
+                                    footerHint = if (state.reviewedInSession == 0) "Chạm thẻ để lật" else ""
+                                )
+                            } else {
+                                val backStyled = buildCardAnnotatedText(
+                                    studyCard = studyCard,
+                                    isFront = false,
+                                    highlightColor = FlipMeColors.ReviewGreen
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { rotationY = 180f }
+                                ) {
+                                    FlashcardFace(
+                                        badge = "ĐÁP ÁN",
+                                        badgeColor = FlipMeColors.ReviewGreen,
+                                        styledText = backStyled,
+                                        imageModel = viewModel.mediaStorage.resolveImageModel(studyCard.answerImage),
+                                        tags = studyCard.note.tags,
+                                        footerHint = ""
+                                    )
+                                }
+                            }
                         }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            RatingButton(
-                                label = "Lại",
-                                interval = state.previews[Rating.AGAIN]?.displayInterval.orEmpty(),
-                                color = FlipMeColors.AgainRed,
-                                onClick = { viewModel.rateCard(Rating.AGAIN) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            RatingButton(
-                                label = "Khó",
-                                interval = state.previews[Rating.HARD]?.displayInterval.orEmpty(),
-                                color = FlipMeColors.HardAmber,
-                                onClick = { viewModel.rateCard(Rating.HARD) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            RatingButton(
-                                label = "Tốt",
-                                interval = state.previews[Rating.GOOD]?.displayInterval.orEmpty(),
-                                color = FlipMeColors.ReviewGreen,
-                                onClick = { viewModel.rateCard(Rating.GOOD) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            RatingButton(
-                                label = "Dễ",
-                                interval = state.previews[Rating.EASY]?.displayInterval.orEmpty(),
-                                color = FlipMeColors.EasyCyan,
-                                onClick = { viewModel.rateCard(Rating.EASY) },
-                                modifier = Modifier.weight(1f)
-                            )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        if (!state.hasRevealedAnswer) {
+                            Button(
+                                onClick = { viewModel.flipCard() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Text(
+                                    text = "Lật thẻ",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RatingButton(
+                                    label = "Lại",
+                                    interval = state.previews[Rating.AGAIN]?.displayInterval.orEmpty(),
+                                    color = FlipMeColors.AgainRed,
+                                    onClick = { viewModel.rateCard(Rating.AGAIN) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                RatingButton(
+                                    label = "Khó",
+                                    interval = state.previews[Rating.HARD]?.displayInterval.orEmpty(),
+                                    color = FlipMeColors.HardAmber,
+                                    onClick = { viewModel.rateCard(Rating.HARD) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                RatingButton(
+                                    label = "Tốt",
+                                    interval = state.previews[Rating.GOOD]?.displayInterval.orEmpty(),
+                                    color = FlipMeColors.ReviewGreen,
+                                    onClick = { viewModel.rateCard(Rating.GOOD) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                RatingButton(
+                                    label = "Dễ",
+                                    interval = state.previews[Rating.EASY]?.displayInterval.orEmpty(),
+                                    color = FlipMeColors.EasyCyan,
+                                    onClick = { viewModel.rateCard(Rating.EASY) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -410,11 +429,13 @@ private fun FlashcardFace(
             }
         }
 
-        Text(
-            text = footerHint,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-        )
+        if (footerHint.isNotEmpty()) {
+            Text(
+                text = footerHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            )
+        }
     }
 }
 
@@ -437,23 +458,28 @@ private fun RatingButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Button(
+    Surface(
         onClick = onClick,
-        modifier = modifier.height(60.dp),
+        modifier = modifier.height(58.dp),
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+        color = color.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
                 text = interval,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.9f)
+                color = color.copy(alpha = 0.9f)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = color
             )
         }
     }

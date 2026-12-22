@@ -1,7 +1,9 @@
 package com.flipme.data.preferences
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.flipme.domain.model.AppThemeMode
@@ -16,11 +18,20 @@ data class GitHubConfig(
     val token: String = ""
 )
 
+data class ReminderConfig(
+    val enabled: Boolean = false,
+    val hour: Int = 20,
+    val minute: Int = 0
+)
+
 class ThemePreferences(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme_mode")
     private val githubRepoKey = stringPreferencesKey("github_repo")
     private val githubBranchKey = stringPreferencesKey("github_branch")
     private val githubTokenKey = stringPreferencesKey("github_token")
+    private val reminderEnabledKey = booleanPreferencesKey("reminder_enabled")
+    private val reminderHourKey = intPreferencesKey("reminder_hour")
+    private val reminderMinuteKey = intPreferencesKey("reminder_minute")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         AppThemeMode.fromKey(prefs[themeKey])
@@ -31,6 +42,14 @@ class ThemePreferences(private val context: Context) {
             repo = prefs[githubRepoKey].orEmpty(),
             branch = prefs[githubBranchKey]?.ifBlank { "main" } ?: "main",
             token = prefs[githubTokenKey].orEmpty()
+        )
+    }
+
+    val reminderConfig: Flow<ReminderConfig> = context.dataStore.data.map { prefs ->
+        ReminderConfig(
+            enabled = prefs[reminderEnabledKey] ?: false,
+            hour = (prefs[reminderHourKey] ?: 20).coerceIn(0, 23),
+            minute = (prefs[reminderMinuteKey] ?: 0).coerceIn(0, 59)
         )
     }
 
@@ -45,6 +64,14 @@ class ThemePreferences(private val context: Context) {
             prefs[githubRepoKey] = repo.trim().removePrefix("https://github.com/").removeSuffix("/")
             prefs[githubBranchKey] = branch.trim().ifBlank { "main" }
             prefs[githubTokenKey] = token.trim()
+        }
+    }
+
+    suspend fun setReminderConfig(enabled: Boolean, hour: Int, minute: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[reminderEnabledKey] = enabled
+            prefs[reminderHourKey] = hour.coerceIn(0, 23)
+            prefs[reminderMinuteKey] = minute.coerceIn(0, 59)
         }
     }
 }
