@@ -16,6 +16,7 @@ const state = {
   tab: 'decks',
   overlay: null,
   theme: localStorage.getItem('flipme_theme') || 'system',
+  dailyGoal: Math.min(100, Math.max(5, Number(localStorage.getItem('flipme_daily_goal')) || 20)),
   githubRepo: localStorage.getItem('flipme_repo') || DEFAULT_REPO,
   githubBranch: localStorage.getItem('flipme_branch') || 'main',
   githubToken: localStorage.getItem('flipme_token') || '',
@@ -357,18 +358,28 @@ function buildDecksHtml() {
 
   const rootDecks = sortedDecks.filter(d => !d.parentId);
   const rootStats = rootDecks.map(d => ({ deck: d, counts: getDeckCounts(d.id) }));
-  const totalDue = rootStats.reduce((s, x) => s + x.counts.newCount + x.counts.learningCount + x.counts.reviewCount, 0);
   const nextDeck = rootStats.find(x => x.counts.newCount + x.counts.learningCount + x.counts.reviewCount > 0);
 
-  const banner = nextDeck ? `
-    <div class="banner">
-      <div style="min-width:0;flex:1;">
-        <div class="banner-title">Cần học hôm nay: ${totalDue} thẻ</div>
-        <div class="banner-sub">Tiếp tục với ${escapeHtml(nextDeck.deck.name)}</div>
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const reviewedToday = state.logs.filter(l => l.reviewedAt >= startOfDay.getTime()).length;
+  const goalReached = reviewedToday >= state.dailyGoal;
+  const goalPct = Math.min(100, Math.round((reviewedToday / Math.max(1, state.dailyGoal)) * 100));
+
+  const banner = `
+    <div class="banner ${goalReached ? 'reached' : ''}">
+      <div class="banner-top">
+        <div style="min-width:0;flex:1;cursor:pointer;" id="btnEditGoal" title="Chỉnh mục tiêu hôm nay">
+          <div class="banner-title">
+            <span>${goalReached ? `Đạt mục tiêu! (${reviewedToday} / ${state.dailyGoal} thẻ)` : `Mục tiêu hôm nay: ${reviewedToday} / ${state.dailyGoal} thẻ`}</span>
+            <span style="opacity:0.75;display:inline-flex;">${Icons.settings(15)}</span>
+          </div>
+          <div class="banner-sub">${nextDeck ? `Tiếp tục với ${escapeHtml(nextDeck.deck.name)}` : 'Đã hoàn thành hết thẻ đến hạn hôm nay'}</div>
+        </div>
+        ${nextDeck ? `<button class="btn tonal" data-study="${nextDeck.deck.id}">${Icons.play(16)} Học ngay</button>` : ''}
       </div>
-      <button class="btn tonal" data-study="${nextDeck.deck.id}">${Icons.play(16)} Học ngay</button>
+      <div class="goal-track"><div class="goal-fill" style="width:${goalPct}%;"></div></div>
     </div>
-  ` : '';
+  `;
 
   const rows = visibleDecks.map(deck => {
     const counts = getDeckCounts(deck.id);
@@ -785,6 +796,24 @@ function buildSheetHtml() {
         </div>
       </div>`;
   }
+  if (state.sheet === 'goal') {
+    return `
+      <div class="sheet-backdrop" id="sheetBackdrop">
+        <div class="sheet">
+          <div class="sheet-handle"></div>
+          <h3>Mục tiêu học mỗi ngày</h3>
+          <div style="text-align:center;font-size:26px;font-weight:800;color:var(--primary);margin:6px 0;" id="goalValLabel">${state.dailyGoal} thẻ / ngày</div>
+          <input type="range" min="5" max="100" step="5" value="${state.dailyGoal}" id="goalSliderInput" class="goal-slider" />
+          <div class="chips" style="justify-content:center;">
+            ${[10, 20, 30, 50].map(v => `<button class="chip ${state.dailyGoal === v ? 'active' : ''}" data-goal-preset="${v}">${v} thẻ</button>`).join('')}
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px;">
+            <button class="btn outline" style="flex:1;" id="btnCloseSheet">Hủy</button>
+            <button class="btn" style="flex:1;" id="btnSaveGoal">Lưu mục tiêu</button>
+          </div>
+        </div>
+      </div>`;
+  }
   if (state.sheet === 'repoConfig') {
     return `
       <div class="sheet-backdrop" id="sheetBackdrop">
@@ -1123,6 +1152,7 @@ function bindMainEvents() {
     btn.onclick = () => { state.tab = btn.dataset.tab; render(); };
   });
   document.getElementById('btnFab')?.addEventListener('click', () => { state.sheet = 'add'; render(); });
+  document.getElementById('btnEditGoal')?.addEventListener('click', () => { state.sheet = 'goal'; render(); });
   document.getElementById('btnOpenLib')?.addEventListener('click', () => { state.overlay = 'library'; loadGitHubLibrary(); });
   document.getElementById('btnOpenGuide')?.addEventListener('click', () => { state.overlay = 'guide'; render(); });
 
@@ -1249,6 +1279,27 @@ function bindSheetEvents() {
     await refreshData();
     state.sheet = null;
     showToast('Đã xóa bộ thẻ');
+    render();
+  });
+
+  const goalSlider = document.getElementById('goalSliderInput');
+  const goalLabel = document.getElementById('goalValLabel');
+  if (goalSlider && goalLabel) {
+    goalSlider.oninput = (e) => { goalLabel.textContent = `${e.target.value} thẻ / ngày`; };
+  }
+  document.querySelectorAll('[data-goal-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const v = Number(btn.dataset.goalPreset);
+      if (goalSlider) goalSlider.value = String(v);
+      if (goalLabel) goalLabel.textContent = `${v} thẻ / ngày`;
+    };
+  });
+  document.getElementById('btnSaveGoal')?.addEventListener('click', () => {
+    const val = Math.min(100, Math.max(5, Number(goalSlider?.value) || 20));
+    state.dailyGoal = val;
+    localStorage.setItem('flipme_daily_goal', String(val));
+    state.sheet = null;
+    showToast(`Đã đặt mục tiêu ${val} thẻ / ngày!`);
     render();
   });
 

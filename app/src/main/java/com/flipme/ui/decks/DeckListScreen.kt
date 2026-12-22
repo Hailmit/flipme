@@ -34,11 +34,13 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -57,11 +60,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +89,8 @@ fun DeckListScreen(
     viewModel: DeckListViewModel = hiltViewModel()
 ) {
     val decks by viewModel.decks.collectAsStateWithLifecycle()
+    val dailyGoal by viewModel.dailyGoal.collectAsStateWithLifecycle()
+    val reviewedToday by viewModel.reviewedToday.collectAsStateWithLifecycle()
     val editingOptions by viewModel.selectedDeckOptions.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val exportedCsv by viewModel.exportedCsv.collectAsStateWithLifecycle()
@@ -93,6 +100,7 @@ fun DeckListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showAddSheet by remember { mutableStateOf(false) }
+    var showGoalDialog by remember { mutableStateOf(false) }
     var createDeckParentId by remember { mutableStateOf<Long?>(null) }
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var renamingDeck by remember { mutableStateOf<DeckWithCounts?>(null) }
@@ -249,14 +257,15 @@ fun DeckListScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (nextStudyDeck != null) {
-                        item(key = "quick_study_banner") {
-                            QuickStudyBanner(
-                                totalDue = totalDueToday,
-                                deckName = nextStudyDeck.deck.name,
-                                onStartStudy = { onOpenDeck(nextStudyDeck.deck.id) }
-                            )
-                        }
+                    item(key = "quick_study_banner") {
+                        QuickStudyBanner(
+                            reviewedToday = reviewedToday,
+                            dailyGoal = dailyGoal,
+                            totalDue = totalDueToday,
+                            deckName = nextStudyDeck?.deck?.name,
+                            onEditGoal = { showGoalDialog = true },
+                            onStartStudy = { nextStudyDeck?.let { onOpenDeck(it.deck.id) } }
+                        )
                     }
 
                     items(visibleDecks, key = { it.deck.id }) { item ->
@@ -354,6 +363,17 @@ fun DeckListScreen(
         }
     }
 
+    if (showGoalDialog) {
+        DailyGoalSliderDialog(
+            currentGoal = dailyGoal,
+            onDismiss = { showGoalDialog = false },
+            onSave = { newGoal ->
+                viewModel.setDailyGoal(newGoal)
+                showGoalDialog = false
+            }
+        )
+    }
+
     if (showCreateDeckDialog) {
         DeckNameDialog(
             title = if (createDeckParentId == null) "Tạo bộ thẻ mới" else "Tạo bộ thẻ con",
@@ -391,49 +411,148 @@ fun DeckListScreen(
 
 @Composable
 private fun QuickStudyBanner(
+    reviewedToday: Int,
+    dailyGoal: Int,
     totalDue: Int,
-    deckName: String,
+    deckName: String?,
+    onEditGoal: () -> Unit,
     onStartStudy: () -> Unit
 ) {
+    val goalReached = reviewedToday >= dailyGoal
+    val progress = (reviewedToday.toFloat() / dailyGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val accentColor = if (goalReached) FlipMeColors.ReviewGreen else MaterialTheme.colorScheme.primary
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+        color = if (goalReached) {
+            FlipMeColors.ReviewGreen.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        },
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Cần học hôm nay: $totalDue thẻ",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "Tiếp tục với $deckName",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            FilledTonalButton(
-                onClick = onStartStudy,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Học ngay", fontWeight = FontWeight.SemiBold)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onEditGoal)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (goalReached) {
+                                "Đạt mục tiêu! ($reviewedToday / $dailyGoal thẻ)"
+                            } else {
+                                "Mục tiêu hôm nay: $reviewedToday / $dailyGoal thẻ"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (goalReached) FlipMeColors.ReviewGreen else MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Chỉnh mục tiêu",
+                            modifier = Modifier.size(15.dp),
+                            tint = if (goalReached) FlipMeColors.ReviewGreen else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                        )
+                    }
+                    Text(
+                        text = if (deckName != null) "Tiếp tục với $deckName" else "Đã hoàn thành hết thẻ đến hạn ($totalDue)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (deckName != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onStartStudy,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Học ngay", fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = accentColor,
+                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+            )
         }
     }
+}
+
+@Composable
+private fun DailyGoalSliderDialog(
+    currentGoal: Int,
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit
+) {
+    var sliderVal by remember { mutableFloatStateOf(currentGoal.toFloat()) }
+    val roundedGoal = ((sliderVal / 5f).toInt() * 5).coerceIn(5, 100)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mục tiêu học mỗi ngày") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "$roundedGoal thẻ / ngày",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Slider(
+                    value = sliderVal,
+                    onValueChange = { sliderVal = it },
+                    valueRange = 5f..100f,
+                    steps = 18,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    listOf(10, 20, 30, 50).forEach { preset ->
+                        FilterChip(
+                            selected = roundedGoal == preset,
+                            onClick = { sliderVal = preset.toFloat() },
+                            label = { Text("$preset") }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(roundedGoal) }) { Text("Lưu") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
+        }
+    )
 }
 
 @Composable

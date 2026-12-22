@@ -36,6 +36,7 @@ class ThemePreferences(private val context: Context) {
     private val reminderEnabledKey = booleanPreferencesKey("reminder_enabled")
     private val reminderHourKey = intPreferencesKey("reminder_hour")
     private val reminderMinuteKey = intPreferencesKey("reminder_minute")
+    private val dailyGoalKey = intPreferencesKey("daily_goal")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         AppThemeMode.fromKey(prefs[themeKey])
@@ -57,6 +58,10 @@ class ThemePreferences(private val context: Context) {
         )
     }
 
+    val dailyGoal: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[dailyGoalKey] ?: 20).coerceIn(5, 100)
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { prefs ->
             prefs[themeKey] = mode.key
@@ -76,6 +81,12 @@ class ThemePreferences(private val context: Context) {
             prefs[reminderEnabledKey] = enabled
             prefs[reminderHourKey] = hour.coerceIn(0, 23)
             prefs[reminderMinuteKey] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setDailyGoal(goal: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[dailyGoalKey] = goal.coerceIn(5, 100)
         }
     }
 }

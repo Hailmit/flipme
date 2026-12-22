@@ -2,6 +2,10 @@
 
 Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
 
+## [0.6.8] - 2026-12-22
+### Added
+- **Mục tiêu học mỗi ngày dạng thanh trượt (Daily Goal Slider):** Thay thế bộ đếm tổng *"Cần học hôm nay"* bằng thẻ tiến độ **`Mục tiêu hôm nay: X / Y thẻ`** có thanh tiến độ mượt (tự chuyển xanh khi đạt mục tiêu), cho phép kéo thanh trượt `5 → 100` (bước nhảy `5`) hoặc chọn nhanh `10 / 20 / 30 / 50` trên cả Android và Web/iOS PWA.
+
 ## [0.6.7] - 2026-12-22
 ### Changed
 - **Logo thương hiệu FlipMe mới (tự thích ứng theo Theme):** Thêm biểu tượng FlipMe (2 tam giác đối xứng + mũi tên lật cong) ngay cạnh tên `FlipMe` trên thanh tiêu đề cho cả Android và Web/iOS PWA, tự đổi màu phù hợp với giao diện Sáng / Tối / AMOLED.

@@ -3,6 +3,7 @@ package com.flipme.ui.decks
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flipme.data.preferences.ThemePreferences
 import com.flipme.data.repository.FlipMeRepository
 import com.flipme.domain.model.DeckOptions
 import com.flipme.domain.model.DeckWithCounts
@@ -11,17 +12,32 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
 class DeckListViewModel @Inject constructor(
-    private val repository: FlipMeRepository
+    private val repository: FlipMeRepository,
+    private val themePreferences: ThemePreferences
 ) : ViewModel() {
 
     val decks: StateFlow<List<DeckWithCounts>> = repository.observeDecksWithCounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val dailyGoal: StateFlow<Int> = themePreferences.dailyGoal
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 20)
+
+    val reviewedToday: StateFlow<Int> = repository.observeStudyStats()
+        .map { it.reviewedToday }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    fun setDailyGoal(goal: Int) {
+        viewModelScope.launch {
+            themePreferences.setDailyGoal(goal)
+        }
+    }
 
     private val _selectedDeckOptions = MutableStateFlow<DeckOptions?>(null)
     val selectedDeckOptions: StateFlow<DeckOptions?> = _selectedDeckOptions.asStateFlow()
