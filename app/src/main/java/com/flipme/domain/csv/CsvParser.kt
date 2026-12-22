@@ -1,5 +1,7 @@
 package com.flipme.domain.csv
 
+import com.flipme.domain.cloze.ClozeParser
+
 data class CsvCardRow(
     val front: String,
     val back: String,
@@ -14,21 +16,53 @@ data class CsvImportResult(
 )
 
 /**
- * Zero-dependency RFC 4180 CSV parser & writer for FlipMe flashcards.
- * Supports UTF-8 BOM, quoted fields, embedded commas, escaped quotes (""),
- * multiline content, and optional header row detection.
+ * Zero-dependency RFC 4180 CSV/TSV/TXT parser & writer for FlipMe flashcards.
+ * Supports:
+ * - UTF-8 BOM, quoted fields, embedded delimiters, escaped quotes (""), multiline fields
+ * - Auto-detection of delimiter: Tab (\t), Semicolon (;), or Comma (,)
+ * - Anki .txt header directives (#separator:tab, #html:true, etc.)
+ * - 1-column Cloze lines ({{c1::...}}) with optional/empty Back field
  */
 object CsvParser {
 
     private val HEADER_FIRST_COL = setOf(
-        "front", "question", "term", "word", "mặt trước", "mat truoc", "câu hỏi", "từ vựng"
+        "front", "question", "term", "word", "text", "cloze",
+        "mặt trước", "mat truoc", "câu hỏi", "từ vựng", "nội dung"
     )
 
     fun parse(rawContent: String): List<CsvCardRow> {
         val content = rawContent.removePrefix("\uFEFF")
         if (content.isBlank()) return emptyList()
 
-        val records = parseRecords(content)
+        val lines = content.lines()
+        var explicitDelimiter: Char? = null
+        val filteredLines = mutableListOf<String>()
+        var readingHeaderComments = true
+
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (readingHeaderComments && trimmed.startsWith("#")) {
+                if (trimmed.startsWith("#separator:", ignoreCase = true)) {
+                    val spec = trimmed.substringAfter(":").trim().lowercase()
+                    explicitDelimiter = when (spec) {
+                        "tab", "\\t" -> '\t'
+                        "semicolon", ";" -> ';'
+                        "comma", "," -> ','
+                        "pipe", "|" -> '|'
+                        else -> explicitDelimiter
+                    }
+                }
+                continue
+            }
+            readingHeaderComments = false
+            filteredLines.add(line)
+        }
+
+        val cleanedContent = filteredLines.joinToString("\n")
+        if (cleanedContent.isBlank()) return emptyList()
+
+        val delimiter = explicitDelimiter ?: detectDelimiter(cleanedContent)
+        val records = parseRecords(cleanedContent, delimiter)
         if (records.isEmpty()) return emptyList()
 
         val startIndex = if (isHeaderRow(records.first())) 1 else 0
@@ -38,7 +72,10 @@ object CsvParser {
             val row = records[i]
             val front = row.getOrNull(0)?.trim().orEmpty()
             val back = row.getOrNull(1)?.trim().orEmpty()
-            if (front.isEmpty() || back.isEmpty()) continue
+            val isCloze = ClozeParser.hasCloze(front)
+
+            if (front.isEmpty()) continue
+            if (!isCloze && back.isEmpty()) continue
 
             val rawTags = row.getOrNull(2)?.trim().orEmpty()
             val tags = rawTags
@@ -86,12 +123,26 @@ object CsvParser {
         return sb.toString()
     }
 
+    private fun detectDelimiter(text: String): Char {
+        val sampleLines = text.lineSequence().filter { it.isNotBlank() }.take(5).toList()
+        if (sampleLines.isEmpty()) return ','
+        val tabCount = sampleLines.sumOf { line -> line.count { it == '\t' } }
+        val commaCount = sampleLines.sumOf { line -> line.count { it == ',' } }
+        val semiCount = sampleLines.sumOf { line -> line.count { it == ';' } }
+
+        return when {
+            tabCount >= sampleLines.size && tabCount >= commaCount -> '\t'
+            semiCount >= sampleLines.size && semiCount > commaCount -> ';'
+            else -> ','
+        }
+    }
+
     private fun isHeaderRow(row: List<String>): Boolean {
         val first = row.firstOrNull()?.trim()?.lowercase().orEmpty()
         return first in HEADER_FIRST_COL
     }
 
-    private fun parseRecords(text: String): List<List<String>> {
+    private fun parseRecords(text: String, delimiter: Char): List<List<String>> {
         val records = mutableListOf<List<String>>()
         val currentRow = mutableListOf<String>()
         val field = StringBuilder()
@@ -117,7 +168,7 @@ object CsvParser {
             } else {
                 when (ch) {
                     '"' -> inQuotes = true
-                    ',' -> {
+                    delimiter -> {
                         currentRow.add(field.toString())
                         field.setLength(0)
                     }

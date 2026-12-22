@@ -3,6 +3,7 @@ package com.flipme.ui.decks
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,33 +16,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.NoteAdd
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,7 +88,7 @@ fun DeckListScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var showFabMenu by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
     var createDeckParentId by remember { mutableStateOf<Long?>(null) }
     var showCreateDeckDialog by remember { mutableStateOf(false) }
     var renamingDeck by remember { mutableStateOf<DeckWithCounts?>(null) }
@@ -129,6 +136,14 @@ fun DeckListScreen(
         }
     }
 
+    val rootDecks = remember(decks) { decks.filter { it.depth == 0 } }
+    val totalDueToday = remember(rootDecks) {
+        rootDecks.sumOf { it.newCount + it.learningCount + it.reviewCount }
+    }
+    val nextStudyDeck = remember(decks) {
+        decks.firstOrNull { (it.learningCount + it.reviewCount + it.newCount) > 0 }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -157,41 +172,11 @@ fun DeckListScreen(
             )
         },
         floatingActionButton = {
-            Box {
-                FloatingActionButton(onClick = { showFabMenu = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "Thêm mới")
-                }
-                DropdownMenu(
-                    expanded = showFabMenu,
-                    onDismissRequest = { showFabMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Thêm thẻ mới") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null) },
-                        onClick = {
-                            showFabMenu = false
-                            val defaultDeckId = decks.firstOrNull()?.deck?.id ?: -1L
-                            onAddCard(defaultDeckId)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Tạo bộ thẻ mới") },
-                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
-                        onClick = {
-                            showFabMenu = false
-                            createDeckParentId = null
-                            showCreateDeckDialog = true
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Nhập bộ thẻ Anki (.apkg)") },
-                        leadingIcon = { Icon(Icons.Default.FileOpen, contentDescription = null) },
-                        onClick = {
-                            showFabMenu = false
-                            apkgPickerLauncher.launch(arrayOf("*/*"))
-                        }
-                    )
-                }
+            FloatingActionButton(
+                onClick = { showAddSheet = true },
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Thêm mới")
             }
         }
     ) { padding ->
@@ -209,7 +194,7 @@ fun DeckListScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Chưa có bộ thẻ nào.\nNhấn nút + để tạo bộ thẻ hoặc nhập file .apkg!",
+                        text = "Chưa có bộ thẻ nào.\nNhấn nút + để tạo hoặc tải bộ thẻ!",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -217,29 +202,90 @@ fun DeckListScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                items(decks, key = { it.deck.id }) { item ->
-                    DeckRowCard(
-                        item = item,
-                        onClick = { onOpenDeck(item.deck.id) },
-                        onAddCard = { onAddCard(item.deck.id) },
-                        onImportCsv = {
-                            csvImportTargetDeckId = item.deck.id
-                            csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
-                        },
-                        onExportCsv = { viewModel.exportCsv(item.deck.id, item.deck.name) },
-                        onCreateSubdeck = {
-                            createDeckParentId = item.deck.id
-                            showCreateDeckDialog = true
-                        },
-                        onRename = { renamingDeck = item },
-                        onOpenOptions = { viewModel.loadDeckOptions(item.deck.id) },
-                        onDelete = { viewModel.deleteDeck(item.deck.id) }
-                    )
+                    if (nextStudyDeck != null) {
+                        item(key = "quick_study_banner") {
+                            QuickStudyBanner(
+                                totalDue = totalDueToday,
+                                deckName = nextStudyDeck.deck.name,
+                                onStartStudy = { onOpenDeck(nextStudyDeck.deck.id) }
+                            )
+                        }
+                    }
+
+                    items(decks, key = { it.deck.id }) { item ->
+                        DeckRowCard(
+                            item = item,
+                            onClick = { onOpenDeck(item.deck.id) },
+                            onAddCard = { onAddCard(item.deck.id) },
+                            onImportCsv = {
+                                csvImportTargetDeckId = item.deck.id
+                                csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
+                            },
+                            onExportCsv = { viewModel.exportCsv(item.deck.id, item.deck.name) },
+                            onCreateSubdeck = {
+                                createDeckParentId = item.deck.id
+                                showCreateDeckDialog = true
+                            },
+                            onRename = { renamingDeck = item },
+                            onOpenOptions = { viewModel.loadDeckOptions(item.deck.id) },
+                            onDelete = { viewModel.deleteDeck(item.deck.id) }
+                        )
+                    }
                 }
-                }
+            }
+        }
+    }
+
+    if (showAddSheet) {
+        ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(
+                    text = "Thêm nội dung",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                )
+                ListItem(
+                    headlineContent = { Text("Thêm thẻ mới") },
+                    supportingContent = { Text("Tạo thẻ Basic, 2 chiều hoặc Cloze đục lỗ") },
+                    leadingContent = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        showAddSheet = false
+                        val defaultDeckId = decks.firstOrNull()?.deck?.id ?: -1L
+                        onAddCard(defaultDeckId)
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text("Tạo bộ thẻ mới") },
+                    supportingContent = { Text("Nhóm thẻ theo môn học hoặc chủ đề") },
+                    leadingContent = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        showAddSheet = false
+                        createDeckParentId = null
+                        showCreateDeckDialog = true
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text("Nhập bộ thẻ Anki (.apkg)") },
+                    supportingContent = { Text("Tự động giải nén thẻ, Cloze và ảnh media") },
+                    leadingContent = { Icon(Icons.Default.FileOpen, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        showAddSheet = false
+                        apkgPickerLauncher.launch(arrayOf("*/*"))
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text("Tải từ Kho GitHub") },
+                    supportingContent = { Text("Chọn file .csv, .txt, .apkg về học offline") },
+                    leadingContent = { Icon(Icons.Default.CloudDownload, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        showAddSheet = false
+                        onOpenLibrary()
+                    }
+                )
             }
         }
     }
@@ -280,6 +326,53 @@ fun DeckListScreen(
 }
 
 @Composable
+private fun QuickStudyBanner(
+    totalDue: Int,
+    deckName: String,
+    onStartStudy: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Cần học hôm nay: $totalDue thẻ",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "Tiếp tục với $deckName",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = onStartStudy,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Học ngay", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun DeckRowCard(
     item: DeckWithCounts,
     onClick: () -> Unit,
@@ -293,24 +386,28 @@ private fun DeckRowCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = (item.depth * 16).dp)
+            .padding(start = (item.depth * 14).dp)
             .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.deck.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -321,19 +418,21 @@ private fun DeckRowCard(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CountBadge(count = item.newCount, color = FlipMeColors.NewBlue)
-                CountBadge(count = item.learningCount, color = FlipMeColors.LearningOrange)
-                CountBadge(count = item.reviewCount, color = FlipMeColors.ReviewGreen)
+                CountPill(count = item.newCount, color = FlipMeColors.NewBlue)
+                CountPill(count = item.learningCount, color = FlipMeColors.LearningOrange)
+                CountPill(count = item.reviewCount, color = FlipMeColors.ReviewGreen)
             }
-
-            Spacer(modifier = Modifier.width(4.dp))
 
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Tùy chọn bộ thẻ")
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "Tùy chọn bộ thẻ",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
@@ -347,7 +446,7 @@ private fun DeckRowCard(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Nhập thẻ từ file CSV") },
+                        text = { Text("Nhập từ CSV / TXT") },
                         onClick = {
                             menuExpanded = false
                             onImportCsv()
@@ -395,13 +494,19 @@ private fun DeckRowCard(
 }
 
 @Composable
-private fun CountBadge(count: Int, color: Color) {
-    Text(
-        text = count.toString(),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = if (count > 0) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-    )
+private fun CountPill(count: Int, color: Color) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (count > 0) color.copy(alpha = 0.13f) else Color.Transparent
+    ) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (count > 0) FontWeight.Bold else FontWeight.Normal,
+            color = if (count > 0) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+    }
 }
 
 @Composable

@@ -45,4 +45,23 @@ class CsvParserTest {
 
         assertEquals(original, reparsed)
     }
+
+    @Test
+    fun `parses anki tab-separated txt and 1-column cloze lines`() {
+        val txt = listOf(
+            "#separator:tab",
+            "#html:false",
+            "Resilient\tKiên cường\tenglish",
+            "{{c1::FSRS}} optimizes {{c2::memory}}."
+        ).joinToString("\n")
+
+        val rows = CsvParser.parse(txt)
+        assertEquals(2, rows.size)
+        assertEquals("Resilient", rows[0].front)
+        assertEquals("Kiên cường", rows[0].back)
+        assertEquals(listOf("english"), rows[0].tags)
+
+        assertEquals("{{c1::FSRS}} optimizes {{c2::memory}}.", rows[1].front)
+        assertEquals("", rows[1].back)
+    }
 }

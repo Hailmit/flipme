@@ -144,6 +144,47 @@ fun StatsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
+                    val totalCards = (stats.newCardsTotal + stats.learningCardsTotal + stats.youngCardsTotal + stats.matureCardsTotal).coerceAtLeast(1)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        if (stats.newCardsTotal > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(stats.newCardsTotal.toFloat() / totalCards)
+                                    .fillMaxSize()
+                                    .background(FlipMeColors.NewBlue)
+                            )
+                        }
+                        if (stats.learningCardsTotal > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(stats.learningCardsTotal.toFloat() / totalCards)
+                                    .fillMaxSize()
+                                    .background(FlipMeColors.LearningOrange)
+                            )
+                        }
+                        if (stats.youngCardsTotal > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(stats.youngCardsTotal.toFloat() / totalCards)
+                                    .fillMaxSize()
+                                    .background(FlipMeColors.EasyCyan)
+                            )
+                        }
+                        if (stats.matureCardsTotal > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(stats.matureCardsTotal.toFloat() / totalCards)
+                                    .fillMaxSize()
+                                    .background(FlipMeColors.ReviewGreen)
+                            )
+                        }
+                    }
                     DistributionRow("Thẻ mới (New)", stats.newCardsTotal, FlipMeColors.NewBlue)
                     DistributionRow("Đang học (Learning)", stats.learningCardsTotal, FlipMeColors.LearningOrange)
                     DistributionRow("Thẻ non (Young < 21d)", stats.youngCardsTotal, FlipMeColors.EasyCyan)
