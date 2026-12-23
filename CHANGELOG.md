@@ -2,6 +2,10 @@
 
 Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
 
+## [0.7.3] - 2026-12-23
+### Fixed
+- **Sửa lỗi đếm trùng số thẻ đã học (Android & Web/iOS PWA):** Mục tiêu hôm nay (`Mục tiêu hôm nay: X / Y thẻ`) và biểu đồ Thống kê (`7 ngày | 1 tháng | 1 năm`) nay đếm chính xác theo **số thẻ duy nhất (`distinct cardId`)** thay vì đếm số lần bấm chấm điểm/lật lặp lại của cùng 1 thẻ trong ngày.
+
 ## [0.7.2] - 2026-12-22
 ### Changed
 - **Nổi bật bộ thẻ Cha đang mở (Android & Web/iOS PWA):** Bộ thẻ cha khi mở rộng được nhấn bằng viền sáng & nền nhấn theo màu chủ đạo, trong khi các nhóm con giữ nguyên kiểu thẻ sạch sẽ như cũ.

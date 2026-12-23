@@ -520,8 +520,12 @@ class FlipMeRepository @Inject constructor(
         val startOfToday = today.atStartOfDay(zone).toInstant().toEpochMilli()
 
         val todayLogs = logs.filter { it.reviewedAt >= startOfToday }
-        val reviewedToday = todayLogs.size
-        val newLearnedToday = todayLogs.count { it.stateBefore == CardState.NEW.value }
+        val reviewedToday = todayLogs.map { it.cardId }.distinct().size
+        val newLearnedToday = todayLogs
+            .filter { it.stateBefore == CardState.NEW.value }
+            .map { it.cardId }
+            .distinct()
+            .size
         val studyTimeMinutesToday = (todayLogs.sumOf { it.durationMs } / 60_000L).toInt()
 
         val daysWithReviews = logs.map {
@@ -549,7 +553,7 @@ class FlipMeRepository @Inject constructor(
             DailyReviewStat(
                 dayEpoch = date.toEpochDay(),
                 label = date.format(dayFormatter),
-                reviewCount = dayLogs.size,
+                reviewCount = dayLogs.map { it.cardId }.distinct().size,
                 studyMinutes = (dayLogs.sumOf { it.durationMs } / 60_000L).toInt()
             )
         }
@@ -562,7 +566,7 @@ class FlipMeRepository @Inject constructor(
             DailyReviewStat(
                 dayEpoch = date.toEpochDay(),
                 label = "${date.dayOfMonth}",
-                reviewCount = dayLogs.size,
+                reviewCount = dayLogs.map { it.cardId }.distinct().size,
                 studyMinutes = (dayLogs.sumOf { it.durationMs } / 60_000L).toInt()
             )
         }
@@ -573,10 +577,14 @@ class FlipMeRepository @Inject constructor(
             val start = monthStartDate.atStartOfDay(zone).toInstant().toEpochMilli()
             val end = nextMonthDate.atStartOfDay(zone).toInstant().toEpochMilli()
             val monthLogs = logs.filter { it.reviewedAt in start until end }
+            val uniqueCardDays = monthLogs
+                .groupBy { Instant.ofEpochMilli(it.reviewedAt).atZone(zone).toLocalDate() }
+                .values
+                .sumOf { list -> list.map { it.cardId }.distinct().size }
             DailyReviewStat(
                 dayEpoch = monthStartDate.toEpochDay(),
                 label = "T${monthStartDate.monthValue}",
-                reviewCount = monthLogs.size,
+                reviewCount = uniqueCardDays,
                 studyMinutes = (monthLogs.sumOf { it.durationMs } / 60_000L).toInt()
             )
         }

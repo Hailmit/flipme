@@ -632,7 +632,9 @@ function buildDecksHtml() {
   const nextDeck = rootStats.find(x => x.counts.newCount + x.counts.learningCount + x.counts.reviewCount > 0);
 
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
-  const reviewedToday = state.logs.filter(l => l.reviewedAt >= startOfDay.getTime()).length;
+  const reviewedToday = new Set(
+    state.logs.filter(l => l.reviewedAt >= startOfDay.getTime()).map(l => l.cardId)
+  ).size;
   const goalReached = reviewedToday >= state.dailyGoal;
   const goalPct = Math.min(100, Math.round((reviewedToday / Math.max(1, state.dailyGoal)) * 100));
 
@@ -757,6 +759,9 @@ function buildStatsHtml() {
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
   const startMs = startOfDay.getTime();
   const todayLogs = state.logs.filter(l => l.reviewedAt >= startMs);
+  const todayUniqueCards = new Set(todayLogs.map(l => l.cardId)).size;
+  const countUniqueCards = (arr) => new Set(arr.map(l => l.cardId)).size;
+  const countUniqueCardDays = (arr) => new Set(arr.map(l => `${new Date(l.reviewedAt).toDateString()}_${l.cardId}`)).size;
 
   const daySet = new Set(state.logs.map(l => new Date(l.reviewedAt).toDateString()));
   let streak = 0;
@@ -784,7 +789,7 @@ function buildStatsHtml() {
       const dl = state.logs.filter(l => l.reviewedAt >= s && l.reviewedAt < e);
       series.push({
         label: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()],
-        count: dl.length,
+        count: countUniqueCards(dl),
         mins: Math.round(dl.reduce((sum, x) => sum + (x.durationMs || 0), 0) / 60_000)
       });
     }
@@ -799,7 +804,7 @@ function buildStatsHtml() {
       const dl = state.logs.filter(l => l.reviewedAt >= s && l.reviewedAt < e);
       series.push({
         label: `${d.getDate()}`,
-        count: dl.length,
+        count: countUniqueCards(dl),
         mins: Math.round(dl.reduce((sum, x) => sum + (x.durationMs || 0), 0) / 60_000)
       });
     }
@@ -813,7 +818,7 @@ function buildStatsHtml() {
       const ml = state.logs.filter(l => l.reviewedAt >= ms.getTime() && l.reviewedAt < me.getTime());
       series.push({
         label: `T${ms.getMonth() + 1}`,
-        count: ml.length,
+        count: countUniqueCardDays(ml),
         mins: Math.round(ml.reduce((sum, x) => sum + (x.durationMs || 0), 0) / 60_000)
       });
     }
@@ -883,7 +888,7 @@ function buildStatsHtml() {
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <div style="font-weight:600;">${chartTitle}</div>
-        <span class="deck-sub">Hôm nay: ${todayLogs.length}</span>
+        <span class="deck-sub">Hôm nay: ${todayUniqueCards} thẻ</span>
       </div>
       ${heatmapHtml}
       <div class="bar-chart" style="gap:${series.length > 15 ? '2px' : '6px'};">
