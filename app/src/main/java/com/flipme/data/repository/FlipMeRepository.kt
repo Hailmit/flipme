@@ -55,25 +55,65 @@ data class ReviewUndoSnapshot(
 
 @Serializable
 data class BackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long,
     val decks: List<BackupDeck>,
-    val notes: List<BackupNote>
+    val notes: List<BackupNote>,
+    val cards: List<BackupCard> = emptyList(),
+    val reviewLogs: List<BackupReviewLog> = emptyList()
 )
 
 @Serializable
 data class BackupDeck(
-    val fullName: String,
-    val createdAt: Long
+    val id: Long = 0L,
+    val parentId: Long? = null,
+    val name: String = "",
+    val fullName: String = "",
+    val createdAt: Long = 0L
 )
 
 @Serializable
 data class BackupNote(
-    val deckFullName: String,
-    val noteTypeId: Long,
+    val id: Long = 0L,
+    val noteType: String = "basic",
     val front: String,
-    val back: String,
-    val tags: String
+    val back: String = "",
+    val frontImage: String = "",
+    val backImage: String = "",
+    val tags: List<String> = emptyList(),
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
+data class BackupCard(
+    val id: Long = 0L,
+    val noteId: Long,
+    val deckId: Long,
+    val templateOrdinal: Int = 0,
+    val state: Int = 0,
+    val queue: Int = 0,
+    val dueAt: Long = 0L,
+    val stability: Double = 0.0,
+    val difficulty: Double = 0.0,
+    val elapsedDays: Int = 0,
+    val scheduledDays: Int = 0,
+    val reps: Int = 0,
+    val lapses: Int = 0,
+    val learningStepIndex: Int = 0,
+    val lastReviewAt: Long? = null,
+    val flag: Int = 0
+)
+
+@Serializable
+data class BackupReviewLog(
+    val id: Long = 0L,
+    val cardId: Long,
+    val rating: Int,
+    val stateBefore: Int = 0,
+    val stateAfter: Int = 0,
+    val durationMs: Long = 0L,
+    val reviewedAt: Long = 0L
 )
 
 data class ApkgImportSummary(
@@ -101,7 +141,17 @@ class FlipMeRepository @Inject constructor(
     private val cardDao = db.cardDao()
     private val reviewLogDao = db.reviewLogDao()
 
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private suspend fun ensureDailyUnbury() {
+        val todayEpoch = LocalDate.now(ZoneId.systemDefault()).toEpochDay()
+        val prefs = context.getSharedPreferences("flipme_daily", Context.MODE_PRIVATE)
+        val lastDay = prefs.getLong("last_unbury_epoch_day", -1L)
+        if (lastDay != todayEpoch) {
+            cardDao.unburyAll()
+            prefs.edit().putLong("last_unbury_epoch_day", todayEpoch).apply()
+        }
+    }
 
     fun observeDecksWithCounts(): Flow<List<DeckWithCounts>> = combine(
         deckDao.observeAll(),
@@ -307,6 +357,7 @@ class FlipMeRepository @Inject constructor(
     }
 
     suspend fun getNextStudyCard(deckId: Long, nowMillis: Long = System.currentTimeMillis()): StudyCard? {
+        ensureDailyUnbury()
         val allDecks = deckDao.getAll()
         val subtreeIds = collectSubtreeIds(deckId, allDecks)
         if (subtreeIds.isEmpty()) return null
@@ -635,28 +686,199 @@ class FlipMeRepository @Inject constructor(
 
     suspend fun exportBackupJson(): String {
         val decks = deckDao.getAll()
-        val deckMap = decks.associateBy { it.id }
         val notes = noteDao.getAll()
-        val cards = cardDao.getAll().groupBy { it.noteId }
-
-        val backupNotes = notes.map { note ->
-            val deckId = cards[note.id]?.firstOrNull()?.deckId
-            val deckFullName = deckMap[deckId]?.fullName ?: "Mặc định"
-            BackupNote(
-                deckFullName = deckFullName,
-                noteTypeId = note.noteTypeId,
-                front = note.front,
-                back = note.back,
-                tags = note.tags
-            )
-        }
+        val cards = cardDao.getAll()
+        val logs = reviewLogDao.getAll()
 
         val payload = BackupPayload(
+            version = 2,
             exportedAt = System.currentTimeMillis(),
-            decks = decks.map { BackupDeck(fullName = it.fullName, createdAt = it.createdAt) },
-            notes = backupNotes
+            decks = decks.map {
+                BackupDeck(
+                    id = it.id,
+                    parentId = it.parentId,
+                    name = it.name,
+                    fullName = it.fullName,
+                    createdAt = it.createdAt
+                )
+            },
+            notes = notes.map { note ->
+                val typeStr = when (note.noteTypeId) {
+                    2L -> "reversed"
+                    3L -> "cloze"
+                    else -> "basic"
+                }
+                BackupNote(
+                    id = note.id,
+                    noteType = typeStr,
+                    front = note.front,
+                    back = note.back,
+                    frontImage = note.frontImage,
+                    backImage = note.backImage,
+                    tags = note.tags.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                    createdAt = note.createdAt,
+                    updatedAt = note.updatedAt
+                )
+            },
+            cards = cards.map { c ->
+                BackupCard(
+                    id = c.id,
+                    noteId = c.noteId,
+                    deckId = c.deckId,
+                    templateOrdinal = c.templateOrdinal,
+                    state = c.state,
+                    queue = c.queue,
+                    dueAt = c.dueAt,
+                    stability = c.stability,
+                    difficulty = c.difficulty,
+                    elapsedDays = c.elapsedDays,
+                    scheduledDays = c.scheduledDays,
+                    reps = c.reps,
+                    lapses = c.lapses,
+                    learningStepIndex = c.learningStepIndex,
+                    lastReviewAt = c.lastReviewAt,
+                    flag = c.flag
+                )
+            },
+            reviewLogs = logs.map { l ->
+                BackupReviewLog(
+                    id = l.id,
+                    cardId = l.cardId,
+                    rating = l.rating,
+                    stateBefore = l.stateBefore,
+                    stateAfter = l.stateAfter,
+                    durationMs = l.durationMs,
+                    reviewedAt = l.reviewedAt
+                )
+            }
         )
         return json.encodeToString(payload)
+    }
+
+    suspend fun importBackupJson(jsonText: String): Int {
+        val payload = json.decodeFromString<BackupPayload>(jsonText)
+        require(payload.decks.isNotEmpty()) { "File backup không có dữ liệu bộ thẻ hợp lệ" }
+        val now = System.currentTimeMillis()
+        var restoredCards = 0
+
+        db.withTransaction {
+            reviewLogDao.deleteAll()
+            cardDao.deleteAll()
+            noteDao.deleteAll()
+            deckDao.deleteAll()
+
+            val deckIdMap = mutableMapOf<Long, Long>()
+            val existingByFull = mutableMapOf<String, DeckEntity>()
+            val sortedDecks = payload.decks.sortedBy {
+                (it.fullName.ifBlank { it.name }).split("::").size
+            }
+            for (d in sortedDecks) {
+                val full = d.fullName.ifBlank { d.name }.trim().ifBlank { "Mặc định" }
+                val existing = existingByFull[full]
+                if (existing != null) {
+                    deckIdMap[d.id] = existing.id
+                    continue
+                }
+                val name = d.name.ifBlank { full.substringAfterLast("::") }.trim()
+                val mappedParent = d.parentId?.let { deckIdMap[it] }
+                    ?: full.substringBeforeLast("::", "").takeIf { it.isNotEmpty() }?.let { existingByFull[it]?.id }
+                val newId = deckDao.insert(
+                    DeckEntity(
+                        parentId = mappedParent,
+                        optionsId = 1L,
+                        name = name,
+                        fullName = full,
+                        createdAt = if (d.createdAt > 0L) d.createdAt else now
+                    )
+                )
+                deckIdMap[d.id] = newId
+                existingByFull[full] = DeckEntity(
+                    id = newId,
+                    parentId = mappedParent,
+                    optionsId = 1L,
+                    name = name,
+                    fullName = full,
+                    createdAt = if (d.createdAt > 0L) d.createdAt else now
+                )
+            }
+            val fallbackDeckId = deckIdMap.values.first()
+
+            val noteIdMap = mutableMapOf<Long, Long>()
+            for (n in payload.notes) {
+                val typeId = when (n.noteType.lowercase()) {
+                    "reversed" -> 2L
+                    "cloze" -> 3L
+                    else -> if (ClozeParser.hasCloze(n.front)) 3L else 1L
+                }
+                val newNoteId = noteDao.insert(
+                    NoteEntity(
+                        noteTypeId = typeId,
+                        front = n.front,
+                        back = n.back,
+                        frontImage = n.frontImage,
+                        backImage = n.backImage,
+                        tags = n.tags.joinToString(","),
+                        createdAt = if (n.createdAt > 0L) n.createdAt else now,
+                        updatedAt = if (n.updatedAt > 0L) n.updatedAt else now
+                    )
+                )
+                noteIdMap[n.id] = newNoteId
+            }
+
+            val cardIdMap = mutableMapOf<Long, Long>()
+            if (payload.cards.isNotEmpty()) {
+                for (c in payload.cards) {
+                    val mappedNoteId = noteIdMap[c.noteId] ?: continue
+                    val mappedDeckId = deckIdMap[c.deckId] ?: fallbackDeckId
+                    val newCardId = cardDao.insert(
+                        CardEntity(
+                            noteId = mappedNoteId,
+                            deckId = mappedDeckId,
+                            templateOrdinal = c.templateOrdinal,
+                            state = c.state,
+                            queue = c.queue,
+                            dueAt = if (c.dueAt > 0L) c.dueAt else now,
+                            stability = c.stability,
+                            difficulty = c.difficulty,
+                            elapsedDays = c.elapsedDays,
+                            scheduledDays = c.scheduledDays,
+                            reps = c.reps,
+                            lapses = c.lapses,
+                            learningStepIndex = c.learningStepIndex,
+                            lastReviewAt = c.lastReviewAt,
+                            flag = c.flag
+                        )
+                    )
+                    cardIdMap[c.id] = newCardId
+                    restoredCards++
+                }
+            } else {
+                // Fallback if backup has notes without cards array
+                for ((_, mappedNoteId) in noteIdMap) {
+                    cardDao.insert(CardEntity(noteId = mappedNoteId, deckId = fallbackDeckId, dueAt = now))
+                    restoredCards++
+                }
+            }
+
+            for (l in payload.reviewLogs) {
+                val mappedCardId = cardIdMap[l.cardId] ?: continue
+                reviewLogDao.insert(
+                    ReviewLogEntity(
+                        cardId = mappedCardId,
+                        rating = l.rating,
+                        stateBefore = l.stateBefore,
+                        stateAfter = l.stateAfter,
+                        stabilityBefore = 0.0,
+                        difficultyBefore = 0.0,
+                        scheduledDays = 0,
+                        elapsedDays = 0,
+                        durationMs = l.durationMs,
+                        reviewedAt = if (l.reviewedAt > 0L) l.reviewedAt else now
+                    )
+                )
+            }
+        }
+        return restoredCards
     }
 
     suspend fun importCsvIntoDeck(

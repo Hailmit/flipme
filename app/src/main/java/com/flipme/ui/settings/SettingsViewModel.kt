@@ -146,6 +146,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun restoreBackup(jsonText: String) {
+        viewModelScope.launch {
+            runCatching {
+                repository.importBackupJson(jsonText)
+            }.onSuccess { count ->
+                _statusMessage.value = "Đã khôi phục $count thẻ & toàn bộ tiến trình FSRS!"
+            }.onFailure { err ->
+                _statusMessage.value = "Lỗi khôi phục backup: ${err.message}"
+            }
+        }
+    }
+
     fun dismissBackupPreview() {
         _backupJson.value = null
     }

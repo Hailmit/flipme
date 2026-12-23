@@ -53,7 +53,9 @@ class CardBrowserViewModel @Inject constructor(
         val now = System.currentTimeMillis()
         val trimmed = q.trim().lowercase()
         allCards.filter { item ->
-            val matchesDeck = deckFilter == null || item.deckName == deckFilter
+            val matchesDeck = deckFilter == null ||
+                item.deckName == deckFilter ||
+                item.deckName.startsWith("$deckFilter::")
             val matchesQuery = trimmed.isEmpty() ||
                 item.front.lowercase().contains(trimmed) ||
                 item.back.lowercase().contains(trimmed) ||

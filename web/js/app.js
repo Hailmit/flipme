@@ -11,6 +11,7 @@ import {
 import { fetchGitHubDecks, downloadTextFile, downloadBinaryFile } from './github.js';
 
 const DEFAULT_REPO = 'Hailmit/flipme';
+const APP_VERSION = 'v0.7.4';
 
 const state = {
   tab: 'decks',
@@ -29,6 +30,7 @@ const state = {
   isFlipped: false,
   hasRevealed: false,
   reviewedInSession: 0,
+  sessionCardHistory: [],
   cardShownAt: 0,
   undoStack: [],
   editNoteId: null,
@@ -400,6 +402,7 @@ function startStudy(deckId) {
   state.reviewDeckId = deckId;
   state.overlay = 'reviewer';
   state.reviewedInSession = 0;
+  state.sessionCardHistory = [];
   state.undoStack = [];
   loadNextStudyCard();
 }
@@ -441,7 +444,8 @@ async function submitRating(rating) {
   });
   state.undoStack.push({ prev, logId });
   if (state.undoStack.length > 20) state.undoStack.shift();
-  state.reviewedInSession++;
+  state.sessionCardHistory.push(card.id);
+  state.reviewedInSession = new Set(state.sessionCardHistory).size;
   await refreshData();
   loadNextStudyCard();
 }
@@ -449,8 +453,9 @@ async function submitRating(rating) {
 async function handleUndo() {
   if (!state.undoStack.length) return;
   const { prev, logId } = state.undoStack.pop();
+  if (state.sessionCardHistory.length) state.sessionCardHistory.pop();
   await undoReview(prev, logId);
-  state.reviewedInSession = Math.max(0, state.reviewedInSession - 1);
+  state.reviewedInSession = new Set(state.sessionCardHistory).size;
   await refreshData();
   loadNextStudyCard();
 }
@@ -685,13 +690,17 @@ function getFilteredBrowserCards() {
   const noteMap = new Map(state.notes.map(n => [n.id, n]));
   const deckMap = new Map(state.decks.map(d => [d.id, d]));
 
+  const allowedDeckIds = state.browseDeckId === 'all'
+    ? null
+    : collectSubtreeDeckIds(Number(state.browseDeckId));
+
   return state.cards.map(c => ({
     card: c,
     note: noteMap.get(c.noteId),
     deck: deckMap.get(c.deckId)
   })).filter(x => {
     if (!x.note || !x.deck) return false;
-    if (state.browseDeckId !== 'all' && String(x.deck.id) !== String(state.browseDeckId)) return false;
+    if (allowedDeckIds && !allowedDeckIds.has(x.deck.id)) return false;
     const matchQ = !q || x.note.front.toLowerCase().includes(q) || x.note.back.toLowerCase().includes(q) || x.deck.name.toLowerCase().includes(q);
     if (!matchQ) return false;
     if (state.browseFilter === 'new') return x.card.state === CardState.NEW && x.card.queue === CardQueue.NORMAL;
@@ -996,7 +1005,7 @@ function buildSettingsHtml() {
     </div>
 
     <div style="text-align:center;color:var(--muted);font-size:12px;margin-top:20px;opacity:0.75;">
-      FlipMe - HaiLM - FSRS
+      FlipMe - HaiLM - FSRS • ${APP_VERSION}
     </div>
   `;
 }
@@ -1541,7 +1550,13 @@ function renderLibrary() {
   document.getElementById('btnEditRepo').onclick = () => { state.sheet = 'repoConfig'; render(); };
   const libSearch = document.getElementById('libSearch');
   if (libSearch) {
-    libSearch.oninput = (e) => { state.libraryQuery = e.target.value; render(); document.getElementById('libSearch')?.focus(); };
+    libSearch.oninput = (e) => {
+      const pos = e.target.selectionStart ?? e.target.value.length;
+      state.libraryQuery = e.target.value;
+      render();
+      const next = document.getElementById('libSearch');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    };
   }
   document.querySelectorAll('[data-lib-cat]').forEach(btn => {
     btn.onclick = () => { state.libraryCategory = btn.dataset.libCat; render(); };
@@ -1648,7 +1663,13 @@ function bindMainEvents() {
 
   const search = document.getElementById('browseSearch');
   if (search) {
-    search.oninput = (e) => { state.browseQuery = e.target.value; render(); document.getElementById('browseSearch')?.focus(); };
+    search.oninput = (e) => {
+      const pos = e.target.selectionStart ?? e.target.value.length;
+      state.browseQuery = e.target.value;
+      render();
+      const next = document.getElementById('browseSearch');
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    };
   }
   document.querySelectorAll('[data-browse-deck]').forEach(btn => {
     btn.onclick = () => { state.browseDeckId = btn.dataset.browseDeck; render(); };

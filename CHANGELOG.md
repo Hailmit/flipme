@@ -2,6 +2,16 @@
 
 Tất cả các thay đổi đáng chú ý của dự án **FlipMe** (Android & Web/iOS PWA) đều được ghi nhận tại đây.
 
+## [0.7.4] - 2026-12-23
+### Added
+- **Đồng bộ chuẩn Backup / Khôi phục JSON chéo Android ↔ Web/iOS PWA (`v2`):** Sao lưu JSON trên Android nay xuất đầy đủ cả 4 bảng (`decks`, `notes`, `cards` kèm tiến trình FSRS-5, `reviewLogs` kèm lịch sử & Streak) và thêm nút **Khôi phục từ file Backup JSON** trong Cài đặt Android — chuyển dữ liệu qua lại 2 chiều giữa Android và iPhone/Web hoàn chỉnh.
+
+### Fixed
+- **Duyệt thẻ lọc theo Bộ thẻ Cha (Android & Web/iOS PWA):** Bấm vào chip bộ thẻ cha trong tab Duyệt thẻ nay tự động hiển thị đầy đủ thẻ của tất cả nhóm con bên trong thay vì trả về 0 thẻ.
+- **Sửa thẻ trên PWA (`saveNote`):** Cập nhật đúng `deckId` khi đổi bộ thẻ và tự động sinh thêm thẻ nếu bổ sung lỗ Cloze `{{c2::...}}` mới.
+- **Tự động bỏ Tạm ẩn (Auto-Unbury) sang ngày mới trên Android:** Các thẻ bấm *"Tạm ẩn hôm nay (Bury)"* sẽ tự động hiện lại vào ngày hôm sau.
+- **Đếm số thẻ duy nhất trong phiên học (`reviewedInSession`):** Thanh tiến độ và thông báo *"Bạn đã ôn X thẻ"* lúc kết thúc phiên học trên cả Android & PWA nay đếm theo số thẻ duy nhất thay vì số lượt bấm chấm điểm.
+
 ## [0.7.3] - 2026-12-23
 ### Fixed
 - **Sửa lỗi đếm trùng số thẻ đã học (Android & Web/iOS PWA):** Mục tiêu hôm nay (`Mục tiêu hôm nay: X / Y thẻ`) và biểu đồ Thống kê (`7 ngày | 1 tháng | 1 năm`) nay đếm chính xác theo **số thẻ duy nhất (`distinct cardId`)** thay vì đếm số lần bấm chấm điểm/lật lặp lại của cùng 1 thẻ trong ngày.

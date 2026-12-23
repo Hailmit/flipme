@@ -107,6 +107,19 @@ fun SettingsScreen(
         }
     }
 
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val content = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()
+            if (content != null) {
+                viewModel.restoreBackup(content)
+            }
+        }
+    }
+
     LaunchedEffect(statusMessage) {
         statusMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -257,9 +270,16 @@ fun SettingsScreen(
             SettingsGroup(title = "DỮ LIỆU & HƯỚNG DẪN") {
                 SettingsRowItem(
                     icon = Icons.Outlined.Backup,
-                    title = "Sao lưu JSON",
-                    subtitle = "Xuất toàn bộ bộ thẻ & ghi chú để lưu trữ",
+                    title = "Sao lưu JSON (kèm tiến trình FSRS)",
+                    subtitle = "Xuất toàn bộ bộ thẻ, lịch ôn & Streak (tương thích Web/iOS)",
                     onClick = { viewModel.generateBackup() }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                SettingsRowItem(
+                    icon = Icons.Outlined.CloudDownload,
+                    title = "Khôi phục từ file Backup JSON",
+                    subtitle = "Nhập bản sao lưu từ Android hoặc Web/iOS PWA",
+                    onClick = { restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 SettingsRowItem(
@@ -371,16 +391,28 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/json"
-                            putExtra(Intent.EXTRA_SUBJECT, "FlipMe Backup")
-                            putExtra(Intent.EXTRA_TEXT, jsonContent)
+                        runCatching {
+                            val dir = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+                            val dateStr = java.time.LocalDate.now().toString()
+                            val backupFile = java.io.File(dir, "flipme-backup-$dateStr.json")
+                            backupFile.writeText(jsonContent, Charsets.UTF_8)
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                backupFile
+                            )
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, backupFile.name)
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Lưu / Chia sẻ bản sao lưu FlipMe"))
                         }
-                        context.startActivity(Intent.createChooser(intent, "Chia sẻ bản sao lưu FlipMe"))
                         viewModel.dismissBackupPreview()
                     }
                 ) {
-                    Text("Chia sẻ / Lưu")
+                    Text("Chia sẻ / Lưu file .json")
                 }
             },
             dismissButton = {

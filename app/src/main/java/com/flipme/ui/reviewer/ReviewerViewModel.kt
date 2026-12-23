@@ -41,6 +41,7 @@ class ReviewerViewModel @Inject constructor(
 
     private val deckId: Long = savedStateHandle["deckId"] ?: 1L
     private val undoStack = ArrayDeque<ReviewUndoSnapshot>()
+    private val sessionCardIdHistory = ArrayDeque<Long>()
     private var cardShownAtMillis: Long = System.currentTimeMillis()
 
     private val _uiState = MutableStateFlow(ReviewerUiState(deckId = deckId))
@@ -99,7 +100,8 @@ class ReviewerViewModel @Inject constructor(
                 if (undoStack.size >= 20) undoStack.removeFirst()
                 undoStack.addLast(snapshot)
             }
-            _uiState.update { it.copy(reviewedInSession = it.reviewedInSession + 1) }
+            sessionCardIdHistory.addLast(studyCard.card.id)
+            _uiState.update { it.copy(reviewedInSession = sessionCardIdHistory.toSet().size) }
             loadNextCard()
         }
     }
@@ -107,10 +109,11 @@ class ReviewerViewModel @Inject constructor(
     fun undoLastReview() {
         if (undoStack.isEmpty()) return
         val last = undoStack.removeLast()
+        if (sessionCardIdHistory.isNotEmpty()) sessionCardIdHistory.removeLast()
         viewModelScope.launch {
             repository.undoReview(last)
             _uiState.update {
-                it.copy(reviewedInSession = (it.reviewedInSession - 1).coerceAtLeast(0))
+                it.copy(reviewedInSession = sessionCardIdHistory.toSet().size)
             }
             loadNextCard()
         }

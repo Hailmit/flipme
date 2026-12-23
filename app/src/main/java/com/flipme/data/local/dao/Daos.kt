@@ -51,6 +51,9 @@ interface DeckDao {
 
     @Query("DELETE FROM decks WHERE id = :deckId")
     suspend fun deleteById(deckId: Long)
+
+    @Query("DELETE FROM decks")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -81,6 +84,9 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :noteId")
     suspend fun deleteById(noteId: Long)
+
+    @Query("DELETE FROM notes")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -164,12 +170,18 @@ interface CardDao {
 
     @Query("DELETE FROM cards WHERE id = :cardId")
     suspend fun deleteById(cardId: Long)
+
+    @Query("DELETE FROM cards")
+    suspend fun deleteAll()
 }
 
 @Dao
 interface ReviewLogDao {
     @Query("SELECT * FROM review_logs ORDER BY reviewed_at DESC")
     fun observeAll(): Flow<List<ReviewLogEntity>>
+
+    @Query("SELECT * FROM review_logs ORDER BY reviewed_at ASC")
+    suspend fun getAll(): List<ReviewLogEntity>
 
     @Query("SELECT * FROM review_logs WHERE reviewed_at >= :sinceMillis ORDER BY reviewed_at DESC")
     suspend fun getSince(sinceMillis: Long): List<ReviewLogEntity>
@@ -195,4 +207,7 @@ interface ReviewLogDao {
 
     @Query("DELETE FROM review_logs WHERE id = :logId")
     suspend fun deleteById(logId: Long)
+
+    @Query("DELETE FROM review_logs")
+    suspend fun deleteAll()
 }

@@ -127,11 +127,14 @@ export async function deleteDeck(deckId) {
     }
   }
   const cards = (await getAll('cards')).filter(c => idsToDelete.has(c.deckId));
+  const cardIds = new Set(cards.map(c => c.id));
   const noteIds = new Set(cards.map(c => c.noteId));
-  return tx(['decks', 'cards', 'notes'], 'readwrite', async t => {
+  const logs = (await getAll('reviewLogs')).filter(l => cardIds.has(l.cardId));
+  return tx(['decks', 'cards', 'notes', 'reviewLogs'], 'readwrite', async t => {
     for (const did of idsToDelete) t.objectStore('decks').delete(did);
     for (const c of cards) t.objectStore('cards').delete(c.id);
     for (const nid of noteIds) t.objectStore('notes').delete(nid);
+    for (const l of logs) t.objectStore('reviewLogs').delete(l.id);
   });
 }
 
@@ -156,6 +159,39 @@ export async function saveNote({ id = null, deckId, noteType = 'basic', front, b
         tags,
         updatedAt: now
       }));
+      const allCards = await reqPromise(cardStore.getAll());
+      const noteCards = allCards.filter(c => c.noteId === id);
+      for (const c of noteCards) {
+        if (deckId && c.deckId !== deckId) {
+          await reqPromise(cardStore.put({ ...c, deckId }));
+        }
+      }
+      if (isCloze) {
+        const existingOrds = new Set(noteCards.map(c => c.templateOrdinal));
+        const clozeNums = extractClozeNumbers(front);
+        for (const num of clozeNums) {
+          const ord = num - 1;
+          if (!existingOrds.has(ord)) {
+            await reqPromise(cardStore.add({
+              noteId: id,
+              deckId: deckId || noteCards[0]?.deckId,
+              templateOrdinal: ord,
+              state: CardState.NEW,
+              queue: CardQueue.NORMAL,
+              dueAt: now,
+              stability: 0,
+              difficulty: 0,
+              elapsedDays: 0,
+              scheduledDays: 0,
+              reps: 0,
+              lapses: 0,
+              learningStepIndex: 0,
+              lastReviewAt: null,
+              flag: 0
+            }));
+          }
+        }
+      }
       return id;
     }
 
@@ -253,9 +289,12 @@ export async function updateCard(card) {
 
 export async function deleteNote(noteId) {
   const cards = (await getAll('cards')).filter(c => c.noteId === noteId);
-  return tx(['notes', 'cards'], 'readwrite', t => {
+  const cardIds = new Set(cards.map(c => c.id));
+  const logs = (await getAll('reviewLogs')).filter(l => cardIds.has(l.cardId));
+  return tx(['notes', 'cards', 'reviewLogs'], 'readwrite', t => {
     t.objectStore('notes').delete(noteId);
     for (const c of cards) t.objectStore('cards').delete(c.id);
+    for (const l of logs) t.objectStore('reviewLogs').delete(l.id);
   });
 }
 
@@ -263,7 +302,7 @@ export async function exportFullBackup() {
   const [decks, notes, cards, reviewLogs] = await Promise.all([
     getAll('decks'), getAll('notes'), getAll('cards'), getAll('reviewLogs')
   ]);
-  return JSON.stringify({ version: 1, exportedAt: Date.now(), decks, notes, cards, reviewLogs }, null, 2);
+  return JSON.stringify({ version: 2, exportedAt: Date.now(), decks, notes, cards, reviewLogs }, null, 2);
 }
 
 export async function restoreFullBackup(jsonText) {
